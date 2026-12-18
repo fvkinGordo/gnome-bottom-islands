@@ -1,7 +1,7 @@
 {
   "uuid": "bottom-islands@local",
   "name": "Bottom Islands",
-  "description": "3 docks inferiores unificados para GNOME: escritorios a la izquierda, apps al centro con anti-superposición y lupa, y hora + centro de control a la derecha con colisión individual.",
+  "description": "3 docks inferiores unificados para GNOME: escritorios a la izquierda, apps al centro (Drag & Drop, lupa, scroll visual, anti-superposición), y bandeja + hora + centro de control a la derecha con soporte multi-monitor.",
   "shell-version": [
     "48",
     "49",
@@ -9,5 +9,5 @@
     "51"
   ],
   "settings-schema": "org.gnome.shell.extensions.bottom-islands",
-  "version": 4
+  "version": 5
 }

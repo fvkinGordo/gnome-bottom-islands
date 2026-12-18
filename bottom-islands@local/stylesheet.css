@@ -29,10 +29,75 @@
     margin: 9px 4px;
 }
 
+/* System Tray / AppIndicator icons inside right island */
+.bottom-island-tray {
+    spacing: 2px;
+}
+
 /* Center Apps Dock */
 .bottom-dock-scroll {
     padding: 0;
     margin: 0;
+}
+
+.bottom-dock-scroll-btn {
+    border-radius: 999px;
+    padding: 4px 3px;
+    background-color: transparent;
+    color: rgba(255, 255, 255, 0.85);
+    transition-duration: 130ms;
+}
+
+.bottom-dock-scroll-btn:hover {
+    background-color: rgba(255, 255, 255, 0.18);
+    color: #ffffff;
+}
+
+.bottom-dock-scroll-btn.disabled {
+    opacity: 0.25;
+}
+
+.bottom-dock-drop-indicator {
+    width: 3px;
+    border-radius: 999px;
+    background-color: #ffffff;
+    margin: 6px 1px;
+}
+
+.bottom-dock-app-button.dragging {
+    opacity: 0.35;
+}
+
+/* Secondary monitor workspace & clock mirror widgets */
+.bottom-secondary-workspaces-box {
+    padding: 0 4px;
+    spacing: 5px;
+}
+
+.bottom-secondary-workspace-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.45);
+    transition-duration: 160ms;
+}
+
+.bottom-secondary-workspace-dot.active {
+    width: 22px;
+    height: 7px;
+    border-radius: 999px;
+    background-color: #ffffff;
+}
+
+.bottom-secondary-clock-label {
+    padding: 0 6px;
+    font-weight: bold;
+    color: #ffffff;
+}
+
+.bottom-secondary-qs-icon {
+    icon-size: 1.091em;
+    color: #ffffff;
 }
 
 .bottom-dock-apps-box {

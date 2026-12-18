@@ -17,12 +17,18 @@ const BUTTON_HPADDING = 14;
 const APPS_SPACING = 4;
 const ISLAND_HPADDING = 22;
 const SEPARATOR_WIDTH = 12;
+const SCROLL_BTNS_WIDTH = 44;
+const SCROLL_STEP_PX = 140;
+const DRAG_THRESHOLD_PX = 10;
+const TOOLTIP_SWITCH_MS = 60;
 
 export class CenterAppDock {
-    constructor(settings, onLayoutChanged, onMenuStateChanged = null) {
+    constructor(settings, onLayoutChanged, onMenuStateChanged = null, options = {}) {
         this._settings = settings;
         this._onLayoutChanged = onLayoutChanged;
         this._onMenuStateChanged = onMenuStateChanged;
+        this._monitorIndex = options.monitorIndex ?? Main.layoutManager.primaryIndex;
+        this._scopeGeometriesToMonitor = Boolean(options.scopeGeometriesToMonitor);
 
         this._appSystem = Shell.AppSystem.get_default();
         this._appFavorites = AppFavorites.getAppFavorites();
@@ -32,23 +38,39 @@ export class CenterAppDock {
         this._effectiveIconSize = 32;
         this._lastRebuildKey = '';
         this._pendingRebuild = false;
+        this._forceRebuild = false;
         this._appItems = new Map();
         this._orderedItems = [];
+        this._favoriteItems = [];
         this._hoveredIndex = -1;
         this._rebuildIdleId = 0;
         this._focusIdleId = 0;
         this._geometryIdleId = 0;
+        this._tooltipTimerId = 0;
         this._fallbackGeometryActor = null;
         this._restRect = null;
         this._isOverflowing = false;
 
+        // Drag & Drop state for favorite reordering
+        this._dragState = null;
+        this._dragCaptureId = 0;
+        this._lastDragEndUs = 0;
+        this._dropIndicator = new St.Widget({
+            style_class: 'bottom-dock-drop-indicator',
+            visible: false,
+            y_expand: true,
+        });
+
         this.actor = new St.BoxLayout({
-            name: 'bottomIslandCenter',
+            name: `bottomIslandCenter_${this._monitorIndex}`,
             style_class: 'bottom-island bottom-island-center',
             reactive: true,
             track_hover: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
+
+        this._scrollLeftBtn = this._createScrollButton('pan-start-symbolic', -SCROLL_STEP_PX);
+        this.actor.add_child(this._scrollLeftBtn);
 
         this._scrollView = new St.ScrollView({
             style_class: 'bottom-dock-scroll',
@@ -67,6 +89,9 @@ export class CenterAppDock {
         });
         this._scrollView.set_child(this._appsBox);
         this.actor.add_child(this._scrollView);
+
+        this._scrollRightBtn = this._createScrollButton('pan-end-symbolic', SCROLL_STEP_PX);
+        this.actor.add_child(this._scrollRightBtn);
 
         this._showAppsSeparator = new St.Widget({
             style_class: 'bottom-island-separator',
@@ -90,6 +115,7 @@ export class CenterAppDock {
             'scroll-event', (_actor, event) => this._onScrollEvent(event),
             'leave-event', () => {
                 this._setHoveredIndex(-1);
+                this._hideTooltip();
                 return Clutter.EVENT_PROPAGATE;
             },
             'notify::visible', () => {
@@ -99,7 +125,12 @@ export class CenterAppDock {
             this
         );
         this._scrollView.hadjustment?.connectObject(
-            'notify::value', () => this.scheduleIconGeometriesUpdate(),
+            'notify::value', () => {
+                this._updateScrollButtonsState();
+                this.scheduleIconGeometriesUpdate();
+            },
+            'notify::upper', () => this._updateScrollButtonsState(),
+            'notify::page-size', () => this._updateScrollButtonsState(),
             this
         );
 
@@ -132,6 +163,7 @@ export class CenterAppDock {
         Main.overview.connectObject(
             'showing', () => this._syncShowAppsChecked(),
             'hiding', () => {
+                this._cancelDrag();
                 this._hideTooltip();
                 this._setHoveredIndex(-1);
                 this._syncShowAppsChecked();
@@ -139,10 +171,28 @@ export class CenterAppDock {
             this
         );
 
-        this._rebuild();
+        this._rebuild(true);
+    }
+
+    setMonitorConfig(monitorIndex, scopeGeometriesToMonitor) {
+        this._monitorIndex = monitorIndex;
+        this._scopeGeometriesToMonitor = Boolean(scopeGeometriesToMonitor);
+        this.scheduleIconGeometriesUpdate();
+    }
+
+    _getMonitor() {
+        const monitors = Main.layoutManager?.monitors;
+        if (!monitors || monitors.length === 0)
+            return null;
+        if (this._monitorIndex >= 0 && this._monitorIndex < monitors.length)
+            return monitors[this._monitorIndex];
+        return Main.layoutManager.primaryMonitor ?? null;
     }
 
     destroy() {
+        this._cancelDrag();
+        this._cancelTooltipTimer();
+
         if (this._rebuildIdleId) {
             GLib.source_remove(this._rebuildIdleId);
             this._rebuildIdleId = 0;
@@ -156,7 +206,10 @@ export class CenterAppDock {
             this._geometryIdleId = 0;
         }
 
-        this.clearIconGeometries();
+        if (!this._scopeGeometriesToMonitor)
+            this.clearIconGeometries();
+        else
+            this.clearMonitorIconGeometries();
 
         this._appFavorites.disconnectObject(this);
         this._appSystem.disconnectObject(this);
@@ -168,6 +221,13 @@ export class CenterAppDock {
         this.actor?.disconnectObject(this);
 
         this._clearAppButtons();
+
+        if (this._dropIndicator) {
+            if (this._dropIndicator.get_parent())
+                this._dropIndicator.get_parent().remove_child(this._dropIndicator);
+            this._dropIndicator.destroy();
+            this._dropIndicator = null;
+        }
 
         if (this._tooltip) {
             Main.layoutManager.removeChrome(this._tooltip);
@@ -190,6 +250,7 @@ export class CenterAppDock {
     }
 
     onBeforeHide() {
+        this._cancelDrag();
         this._hideTooltip();
         this._setHoveredIndex(-1);
     }
@@ -239,6 +300,8 @@ export class CenterAppDock {
     }
 
     hasOpenMenu() {
+        if (this._dragState?.active)
+            return true;
         for (const item of this._appItems.values()) {
             if (item.menu?.isOpen)
                 return true;
@@ -255,6 +318,14 @@ export class CenterAppDock {
             this.updateIconGeometries();
             return GLib.SOURCE_REMOVE;
         });
+    }
+
+    _shouldHandleWindowGeometry(win) {
+        if (!win)
+            return false;
+        if (!this._scopeGeometriesToMonitor)
+            return true;
+        return win.get_monitor() === this._monitorIndex;
     }
 
     updateIconGeometries() {
@@ -290,6 +361,8 @@ export class CenterAppDock {
                 });
 
                 for (const win of app.get_windows()) {
+                    if (!this._shouldHandleWindowGeometry(win))
+                        continue;
                     win.set_icon_geometry(rect);
                     handledWindows.add(win);
                 }
@@ -297,7 +370,7 @@ export class CenterAppDock {
         } else if (this._restRect) {
             for (const winActor of global.get_window_actors()) {
                 const win = winActor.meta_window;
-                if (!win)
+                if (!this._shouldHandleWindowGeometry(win))
                     continue;
                 const [hasGeom] = win.get_icon_geometry();
                 if (!hasGeom)
@@ -322,7 +395,7 @@ export class CenterAppDock {
 
         for (const winActor of global.get_window_actors()) {
             const win = winActor.meta_window;
-            if (!win || handledWindows.has(win))
+            if (!this._shouldHandleWindowGeometry(win) || handledWindows.has(win))
                 continue;
             win.set_icon_geometry(fallbackRect);
         }
@@ -331,6 +404,76 @@ export class CenterAppDock {
     clearIconGeometries() {
         for (const winActor of global.get_window_actors())
             winActor.meta_window?.set_icon_geometry(null);
+    }
+
+    clearMonitorIconGeometries() {
+        for (const winActor of global.get_window_actors()) {
+            const win = winActor.meta_window;
+            if (win && win.get_monitor() === this._monitorIndex)
+                win.set_icon_geometry(null);
+        }
+    }
+
+    _createScrollButton(iconName, stepPx) {
+        const btn = new St.Button({
+            style_class: 'bottom-dock-scroll-btn',
+            reactive: true,
+            can_focus: false,
+            track_hover: true,
+            visible: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        btn.set_child(new St.Icon({
+            icon_name: iconName,
+            icon_size: 14,
+        }));
+        btn.connect('clicked', () => this._scrollBy(stepPx));
+        return btn;
+    }
+
+    _scrollBy(deltaPx) {
+        const adj = this._scrollView?.hadjustment;
+        if (!adj)
+            return;
+
+        const maxVal = Math.max(0, adj.upper - adj.page_size);
+        const target = Math.max(0, Math.min(maxVal, adj.value + deltaPx));
+        adj.ease(target, {
+            duration: 150,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+    }
+
+    _updateScrollButtonsState() {
+        if (!this._scrollLeftBtn || !this._scrollRightBtn)
+            return;
+
+        if (!this._isOverflowing) {
+            this._scrollLeftBtn.hide();
+            this._scrollRightBtn.hide();
+            return;
+        }
+
+        this._scrollLeftBtn.show();
+        this._scrollRightBtn.show();
+
+        const adj = this._scrollView?.hadjustment;
+        if (!adj)
+            return;
+
+        const maxVal = Math.max(0, adj.upper - adj.page_size);
+        const atStart = adj.value <= 1;
+        const atEnd = adj.value >= maxVal - 1;
+
+        if (atStart)
+            this._scrollLeftBtn.add_style_class_name('disabled');
+        else
+            this._scrollLeftBtn.remove_style_class_name('disabled');
+
+        if (atEnd)
+            this._scrollRightBtn.add_style_class_name('disabled');
+        else
+            this._scrollRightBtn.remove_style_class_name('disabled');
     }
 
     _scheduleRebuild(force = false) {
@@ -385,7 +528,6 @@ export class CenterAppDock {
         const desiredIconSize = this._settings.get_int('icon-size');
         const showAppsBtn = this._settings.get_boolean('show-apps-button');
 
-        // Fit comfortably inside the unified outer border-box height (including padding, dots & hover zoom)
         const maxFittingIcon = Math.max(MIN_ICON_SIZE, islandHeight - 20);
         const baseIconSize = Math.min(desiredIconSize, maxFittingIcon);
 
@@ -411,7 +553,10 @@ export class CenterAppDock {
             const neededAtShrunk = fixedOverhead + appCount * (shrunk + BUTTON_HPADDING) + spacingTotal;
             if (neededAtShrunk > this._availableWidth) {
                 overflowing = true;
-                scrollWidth = Math.max(60, this._availableWidth - ISLAND_HPADDING - showAppsWidth);
+                scrollWidth = Math.max(
+                    60,
+                    this._availableWidth - ISLAND_HPADDING - showAppsWidth - SCROLL_BTNS_WIDTH
+                );
             }
         }
 
@@ -431,6 +576,8 @@ export class CenterAppDock {
         else
             this._scrollView.set_width(-1);
 
+        this._updateScrollButtonsState();
+
         if (metrics.effectiveIconSize !== this._effectiveIconSize) {
             this._effectiveIconSize = metrics.effectiveIconSize;
             this._rebuild();
@@ -441,8 +588,13 @@ export class CenterAppDock {
     }
 
     _clearAppButtons() {
+        this._cancelDrag();
         this._hideTooltip();
         this._hoveredIndex = -1;
+
+        if (this._dropIndicator?.get_parent())
+            this._dropIndicator.get_parent().remove_child(this._dropIndicator);
+
         for (const item of this._appItems.values()) {
             if (item.menu) {
                 this._menuManager?.removeMenu(item.menu);
@@ -452,6 +604,7 @@ export class CenterAppDock {
         }
         this._appItems.clear();
         this._orderedItems = [];
+        this._favoriteItems = [];
         this._appsBox?.destroy_all_children();
     }
 
@@ -476,8 +629,8 @@ export class CenterAppDock {
             this._scrollView.set_width(metrics.scrollWidth);
         else
             this._scrollView.set_width(-1);
+        this._updateScrollButtonsState();
 
-        // Avoid destroying buttons, closing menus, or resetting scroll if app list & icon size didn't change
         if (!force && nextKey === this._lastRebuildKey) {
             this._updateAllIndicators();
             this._syncShowAppsChecked();
@@ -485,7 +638,6 @@ export class CenterAppDock {
             return;
         }
 
-        // Never destroy an active right-click AppMenu underneath the user; defer rebuild until it closes
         if (!force && this.hasOpenMenu()) {
             this._pendingRebuild = true;
             this._updateAllIndicators();
@@ -499,8 +651,8 @@ export class CenterAppDock {
         this._lastRebuildKey = nextKey;
         this._effectiveIconSize = metrics.effectiveIconSize;
 
-        for (const app of favorites)
-            this._addAppButton(app, metrics.effectiveIconSize);
+        for (let i = 0; i < favorites.length; i++)
+            this._addAppButton(favorites[i], metrics.effectiveIconSize, true, i);
 
         if (hasDivider) {
             const sep = new St.Widget({
@@ -511,7 +663,7 @@ export class CenterAppDock {
         }
 
         for (const app of unpinnedRunning)
-            this._addAppButton(app, metrics.effectiveIconSize);
+            this._addAppButton(app, metrics.effectiveIconSize, false, -1);
 
         this._showAppsSeparator.visible = metrics.showAppsBtn && totalApps > 0;
         this._showAppsButton.visible = metrics.showAppsBtn;
@@ -530,13 +682,14 @@ export class CenterAppDock {
             this._scrollView.set_width(-1);
         }
 
+        this._updateScrollButtonsState();
         this._updateAllIndicators();
         this._syncShowAppsChecked();
         this._onLayoutChanged?.();
         this.scheduleIconGeometriesUpdate();
     }
 
-    _addAppButton(app, iconSize) {
+    _addAppButton(app, iconSize, isFavorite, favIndex) {
         const buttonMask = (St.ButtonMask.PRIMARY ?? St.ButtonMask.ONE) |
             (St.ButtonMask.MIDDLE ?? St.ButtonMask.TWO);
 
@@ -575,31 +728,61 @@ export class CenterAppDock {
         button.set_child(content);
 
         const itemIndex = this._orderedItems.length;
-        const item = {app, button, iconBin, indicatorsBox, menu: null, index: itemIndex};
+        const item = {
+            app,
+            button,
+            iconBin,
+            indicatorsBox,
+            menu: null,
+            index: itemIndex,
+            isFavorite,
+            favIndex,
+            iconSize,
+        };
         this._appItems.set(app.get_id(), item);
         this._orderedItems.push(item);
+        if (isFavorite)
+            this._favoriteItems.push(item);
 
         button.connect('clicked', (_btn, clickedButton) => {
+            // Suppress stray click immediately after finishing a drag reorder
+            if (GLib.get_monotonic_time() - this._lastDragEndUs < 220000)
+                return;
             this._hideTooltip();
             this._activateApp(app, clickedButton);
         });
+
+        if (isFavorite) {
+            button.connect('button-press-event', (_btn, event) => {
+                if (event.get_button() === Clutter.BUTTON_PRIMARY &&
+                    this._favoriteItems.length > 1) {
+                    const [x, y] = event.get_coords();
+                    this._prepareDrag(item, x, y);
+                }
+                return Clutter.EVENT_PROPAGATE;
+            });
+        }
 
         const rightClick = new Clutter.ClickGesture({
             required_button: Clutter.BUTTON_SECONDARY,
             recognize_on_press: true,
         });
         rightClick.connect('recognize', () => {
+            this._cancelDrag();
             this._hideTooltip();
             this._openAppMenu(item);
         });
         button.add_action(rightClick);
 
         button.connect('notify::hover', () => {
+            if (this._dragState?.active)
+                return;
+
             if (button.hover) {
                 if (this._settings.get_boolean('dock-magnification'))
                     this._setHoveredIndex(item.index);
                 if (!item.menu || !item.menu.isOpen)
-                    this._showTooltip(button, app.get_name());
+                    this._scheduleTooltip(button, app.get_name());
             } else {
                 this._hideTooltip();
                 if (this._hoveredIndex === item.index)
@@ -609,6 +792,177 @@ export class CenterAppDock {
 
         this._appsBox.add_child(button);
     }
+
+    // --- Drag & Drop favorite reordering ---
+
+    _prepareDrag(item, startX, startY) {
+        this._cancelDrag();
+
+        this._dragState = {
+            item,
+            startX,
+            startY,
+            active: false,
+            ghost: null,
+            targetIndex: item.favIndex,
+            lastInsertAt: -1,
+        };
+
+        this._dragCaptureId = global.stage.connect('captured-event', (_stage, event) => {
+            return this._onDragStageEvent(event);
+        });
+    }
+
+    _onDragStageEvent(event) {
+        const state = this._dragState;
+        if (!state)
+            return Clutter.EVENT_PROPAGATE;
+
+        const type = event.type();
+
+        if (type === Clutter.EventType.KEY_PRESS &&
+            event.get_key_symbol() === Clutter.KEY_Escape) {
+            this._cancelDrag();
+            return Clutter.EVENT_STOP;
+        }
+
+        if (type === Clutter.EventType.MOTION) {
+            const [x, y] = event.get_coords();
+            if (!state.active) {
+                if (Math.hypot(x - state.startX, y - state.startY) < DRAG_THRESHOLD_PX)
+                    return Clutter.EVENT_PROPAGATE;
+
+                this._activateDragVisuals(state, x, y);
+            }
+
+            this._updateDragPosition(state, x, y);
+            return Clutter.EVENT_STOP;
+        }
+
+        if (type === Clutter.EventType.BUTTON_RELEASE) {
+            if (event.get_button() !== Clutter.BUTTON_PRIMARY)
+                return Clutter.EVENT_PROPAGATE;
+
+            const wasActive = state.active;
+            const appId = state.item.app.get_id();
+            const origIdx = state.item.favIndex;
+            const targetIdx = state.targetIndex;
+
+            this._cancelDrag();
+
+            if (wasActive) {
+                this._lastDragEndUs = GLib.get_monotonic_time();
+                if (targetIdx !== origIdx && targetIdx >= 0 && targetIdx < this._favoriteItems.length)
+                    this._appFavorites.moveFavoriteToPos(appId, targetIdx);
+                return Clutter.EVENT_STOP;
+            }
+            return Clutter.EVENT_PROPAGATE;
+        }
+
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    _activateDragVisuals(state, x, y) {
+        state.active = true;
+        this._hideTooltip();
+        this._setHoveredIndex(-1);
+        state.item.button.add_style_class_name('dragging');
+
+        const ghost = new St.Bin({
+            child: state.item.app.create_icon_texture(state.item.iconSize + 4),
+            opacity: 220,
+            reactive: false,
+        });
+        Main.uiGroup.add_child(ghost);
+        raisePopupAboveIslands(ghost);
+        state.ghost = ghost;
+
+        this._updateDragPosition(state, x, y);
+        this._onMenuStateChanged?.();
+    }
+
+    _updateDragPosition(state, x, y) {
+        if (state.ghost) {
+            const half = Math.round((state.item.iconSize + 4) / 2);
+            state.ghost.set_position(Math.round(x - half), Math.round(y - half));
+        }
+
+        // Compute target favorite slot based on horizontal pointer position
+        let targetIdx = this._favoriteItems.length - 1;
+        for (let i = 0; i < this._favoriteItems.length; i++) {
+            const btn = this._favoriteItems[i].button;
+            if (!btn.mapped)
+                continue;
+            const [bx] = btn.get_transformed_position();
+            const [bw] = btn.get_transformed_size();
+            if (x < bx + bw / 2) {
+                targetIdx = i;
+                break;
+            }
+        }
+
+        state.targetIndex = targetIdx;
+
+        // Place vertical drop indicator only when target slot differs from original & actually changed
+        if (this._dropIndicator) {
+            if (targetIdx === state.item.favIndex) {
+                if (state.lastInsertAt !== -1) {
+                    this._dropIndicator.hide();
+                    if (this._dropIndicator.get_parent())
+                        this._dropIndicator.get_parent().remove_child(this._dropIndicator);
+                    state.lastInsertAt = -1;
+                }
+                return;
+            }
+
+            const targetItem = this._favoriteItems[targetIdx];
+            if (targetItem && targetItem.button.get_parent() === this._appsBox) {
+                if (this._dropIndicator.get_parent())
+                    this._dropIndicator.get_parent().remove_child(this._dropIndicator);
+
+                const childIdx = this._appsBox.get_children().indexOf(targetItem.button);
+                const insertAt = targetIdx > state.item.favIndex ? childIdx + 1 : childIdx;
+                this._appsBox.insert_child_at_index(this._dropIndicator, insertAt);
+                this._dropIndicator.show();
+                state.lastInsertAt = insertAt;
+            }
+        }
+    }
+
+    _cancelDrag() {
+        if (this._dragCaptureId) {
+            global.stage.disconnect(this._dragCaptureId);
+            this._dragCaptureId = 0;
+        }
+
+        if (this._dropIndicator) {
+            this._dropIndicator.hide();
+            if (this._dropIndicator.get_parent())
+                this._dropIndicator.get_parent().remove_child(this._dropIndicator);
+        }
+
+        if (this._dragState) {
+            const {item, ghost, active} = this._dragState;
+            item?.button?.remove_style_class_name('dragging');
+            item?.button?.remove_style_pseudo_class('active');
+            item?.button?.sync_hover();
+            if (ghost) {
+                if (ghost.get_parent())
+                    ghost.get_parent().remove_child(ghost);
+                ghost.destroy();
+            }
+            this._dragState = null;
+            if (active) {
+                this._onMenuStateChanged?.();
+                if (this._pendingRebuild) {
+                    this._pendingRebuild = false;
+                    this._scheduleRebuild();
+                }
+            }
+        }
+    }
+
+    // --- Magnification ---
 
     _setHoveredIndex(idx) {
         if (this._hoveredIndex === idx)
@@ -676,11 +1030,11 @@ export class CenterAppDock {
         button.connect('notify::hover', () => {
             if (button.hover) {
                 this._setHoveredIndex(-1);
-                this._showTooltip(button, 'Mostrar aplicaciones');
+                this._scheduleTooltip(button, 'Mostrar aplicaciones');
                 if (this._settings.get_boolean('dock-magnification')) {
                     this._showAppsIcon.ease({
-                        scale_x: 1.16,
-                        scale_y: 1.16,
+                        scale_x: 1.14,
+                        scale_y: 1.14,
                         duration: 130,
                         mode: Clutter.AnimationMode.EASE_OUT_BACK,
                     });
@@ -750,12 +1104,10 @@ export class CenterAppDock {
             return;
         }
 
-        // Sort by stable window ID so repeated clicks cycle cleanly through 3+ windows (A -> B -> C -> A)
         const stableWindows = [...windows].sort((a, b) => a.get_id() - b.get_id());
         const stableFocusedIdx = stableWindows.indexOf(focusWin);
 
         if (stableFocusedIdx === -1) {
-            // Focus most recently used window first
             Main.activateWindow(windows[0]);
         } else {
             const nextWin = stableWindows[(stableFocusedIdx + 1) % stableWindows.length];
@@ -863,8 +1215,38 @@ export class CenterAppDock {
         return Clutter.EVENT_PROPAGATE;
     }
 
+    // --- Delayed Tooltips ---
+
+    _cancelTooltipTimer() {
+        if (this._tooltipTimerId) {
+            GLib.source_remove(this._tooltipTimerId);
+            this._tooltipTimerId = 0;
+        }
+    }
+
+    _scheduleTooltip(sourceActor, text) {
+        this._cancelTooltipTimer();
+
+        const configuredDelay = this._settings.get_int('tooltip-delay-ms');
+        const delay = this._tooltip?.visible
+            ? Math.min(configuredDelay, TOOLTIP_SWITCH_MS)
+            : configuredDelay;
+
+        if (delay <= 0) {
+            this._showTooltip(sourceActor, text);
+            return;
+        }
+
+        this._tooltipTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
+            this._tooltipTimerId = 0;
+            if (this.actor?.visible && sourceActor.mapped && sourceActor.hover && !this._dragState?.active)
+                this._showTooltip(sourceActor, text);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
     _showTooltip(sourceActor, text) {
-        if (!this._tooltip || !text)
+        if (!this._tooltip || !text || !sourceActor?.mapped)
             return;
 
         this._tooltip.set_text(text);
@@ -876,7 +1258,7 @@ export class CenterAppDock {
         const [, labelW] = this._tooltip.get_preferred_width(-1);
         const [, labelH] = this._tooltip.get_preferred_height(-1);
 
-        const monitor = Main.layoutManager.primaryMonitor;
+        const monitor = this._getMonitor();
         const minX = monitor ? monitor.x + 6 : 6;
         const maxX = monitor ? monitor.x + monitor.width - labelW - 6 : global.stage.width - labelW - 6;
 
@@ -887,6 +1269,7 @@ export class CenterAppDock {
     }
 
     _hideTooltip() {
+        this._cancelTooltipTimer();
         this._tooltip?.hide();
     }
 }

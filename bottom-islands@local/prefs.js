@@ -4,6 +4,12 @@ import Gtk from 'gi://Gtk';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
+const MONITOR_MODES = [
+    {id: 'primary', label: 'Solo monitor principal'},
+    {id: 'specific', label: 'Monitor específico'},
+    {id: 'all', label: 'Todos los monitores'},
+];
+
 export default class BottomIslandsPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
@@ -17,7 +23,7 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
         // --- General / Islands ---
         const generalGroup = new Adw.PreferencesGroup({
             title: 'Islas, colisión y barra superior',
-            description: 'Controlá los 3 docks unificados y su ocultado inteligente.',
+            description: 'Controlá los 3 docks unificados y su ocultado inteligente. Al modificar ajustes se muestran en vivo automáticamente.',
         });
         page.add(generalGroup);
 
@@ -31,15 +37,19 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
 
         this._addSwitchRow(generalGroup, settings, 'show-center-island',
             'Isla central (Apps)',
-            'Dock integrado con favoritos, apps abiertas y protección anti-superposición.');
+            'Dock integrado con favoritos, Drag & Drop, apps abiertas y anti-superposición.');
 
         this._addSwitchRow(generalGroup, settings, 'show-right-island',
             'Isla derecha (Hora y Centro de control)',
-            'Reloj, notificaciones y centro de control.');
+            'Reloj, notificaciones, indicadores y centro de control.');
+
+        this._addSwitchRow(generalGroup, settings, 'show-tray-icons',
+            'Mostrar íconos de bandeja del sistema',
+            'Incluye íconos de apps en segundo plano (Discord, Steam, OBS, AppIndicator) en la isla derecha.');
 
         this._addSwitchRow(generalGroup, settings, 'intellihide',
             'Colisión individual con ventanas (Intellihide)',
-            'Cada isla se oculta sola si una ventana la toca y aparece al llevar el mouse a su zona abajo.');
+            'Cada isla se oculta sola si una ventana la toca y aparece al llevar el mouse a su borde inferior.');
 
         this._addSwitchRow(generalGroup, settings, 'hide-in-fullscreen',
             'Ocultar en pantalla completa',
@@ -47,12 +57,42 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
 
         this._addSwitchRow(generalGroup, settings, 'reveal-in-fullscreen',
             'Revelar con el mouse en pantalla completa',
-            'Muestra individualmente cada isla al acercar el mouse a su parte del borde inferior.');
+            'Muestra individualmente cada isla al acercar el mouse a su zona del borde inferior.');
+
+        this._addSpinRow(generalGroup, settings, 'trigger-height',
+            'Sensibilidad del borde inferior (px)',
+            '2px evita disparos accidentales con barras de YouTube, VLC o VS Code.',
+            1, 10, 1);
+
+        // --- Multi-monitor ---
+        const monitorGroup = new Adw.PreferencesGroup({
+            title: 'Multi-monitor',
+            description: 'Elegí en qué pantallas se muestran las 3 islas.',
+        });
+        page.add(monitorGroup);
+
+        const monitorIndexRow = this._createSpinRow(settings, 'monitor-index',
+            'Número de monitor específico',
+            'Índice del monitor (0 = primero, 1 = segundo, etc.).',
+            0, 7, 1);
+
+        const syncMonitorIndexSensitivity = () => {
+            monitorIndexRow.sensitive = settings.get_string('monitor-mode') === 'specific';
+        };
+
+        this._addComboRow(monitorGroup, settings, 'monitor-mode',
+            'Dónde mostrar las islas',
+            'En modo "Todos los monitores", cada pantalla tiene sus 3 islas y colisión independiente.',
+            MONITOR_MODES,
+            syncMonitorIndexSensitivity);
+
+        monitorGroup.add(monitorIndexRow);
+        syncMonitorIndexSensitivity();
 
         // --- Center Apps Dock ---
         const dockGroup = new Adw.PreferencesGroup({
             title: 'Dock central de aplicaciones',
-            description: 'Comportamiento al estilo Ubuntu con escalado automático si hay muchas apps.',
+            description: 'Arrastrá favoritos para reordenarlos; clic derecho abre el menú nativo.',
         });
         page.add(dockGroup);
 
@@ -64,6 +104,11 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
             'Tamaño máximo de íconos (px)',
             'Se reduce automáticamente si abrís muchas apps para nunca tapar las islas laterales.',
             20, 64, 2);
+
+        this._addSpinRow(dockGroup, settings, 'tooltip-delay-ms',
+            'Retardo de tooltips (ms)',
+            'Espera antes de mostrar el nombre de cada app (0 = instantáneo).',
+            0, 1000, 20);
 
         this._addSwitchRow(dockGroup, settings, 'show-apps-button',
             'Mostrar botón de aplicaciones (⊞)',
@@ -88,13 +133,13 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
         // --- Position & Size ---
         const positionGroup = new Adw.PreferencesGroup({
             title: 'Posición y dimensiones unificadas',
-            description: 'Las 3 islas comparten exactamente la misma altura y estilo.',
+            description: 'Las 3 islas comparten exactamente la misma altura exterior y curvatura.',
         });
         page.add(positionGroup);
 
         this._addSpinRow(positionGroup, settings, 'island-height',
             'Altura de las 3 islas (px)',
-            'Altura unificada para izquierda, centro y derecha.',
+            'Altura exterior exacta para izquierda, centro y derecha.',
             36, 88, 2);
 
         this._addSpinRow(positionGroup, settings, 'bottom-margin',
@@ -139,7 +184,7 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
         group.add(row);
     }
 
-    _addSpinRow(group, settings, key, title, subtitle, lower, upper, step) {
+    _createSpinRow(settings, key, title, subtitle, lower, upper, step) {
         const row = new Adw.SpinRow({
             title,
             subtitle,
@@ -151,6 +196,42 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
             }),
         });
         settings.bind(key, row, 'value', Gio.SettingsBindFlags.DEFAULT);
+        return row;
+    }
+
+    _addSpinRow(group, settings, key, title, subtitle, lower, upper, step) {
+        group.add(this._createSpinRow(settings, key, title, subtitle, lower, upper, step));
+    }
+
+    _addComboRow(group, settings, key, title, subtitle, items, onChanged = null) {
+        const model = Gtk.StringList.new(items.map(i => i.label));
+        const row = new Adw.ComboRow({
+            title,
+            subtitle,
+            model,
+        });
+
+        const current = settings.get_string(key);
+        const currentIdx = Math.max(0, items.findIndex(i => i.id === current));
+        row.selected = currentIdx;
+
+        row.connect('notify::selected', () => {
+            const chosen = items[row.selected];
+            if (chosen && settings.get_string(key) !== chosen.id)
+                settings.set_string(key, chosen.id);
+            onChanged?.();
+        });
+
+        const changedId = settings.connect(`changed::${key}`, () => {
+            const val = settings.get_string(key);
+            const idx = items.findIndex(i => i.id === val);
+            if (idx >= 0 && row.selected !== idx)
+                row.selected = idx;
+            onChanged?.();
+        });
+
+        row.connect('destroy', () => settings.disconnect(changedId));
+
         group.add(row);
     }
 }

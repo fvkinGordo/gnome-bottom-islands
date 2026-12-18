@@ -6,9 +6,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const ANIMATION_DURATION = 180;
-const TRIGGER_HEIGHT = 6;
 const TRIGGER_XPAD = 12;
-const EDGE_CAPTURE_THRESHOLD = 4;
 const FULLSCREEN_DWELL_MS = 55;
 const FULLSCREEN_DWELL_TOLERANCE = 16;
 const HOVER_PAD = 12;
@@ -41,24 +39,135 @@ export function raisePopupAboveIslands(actor) {
         Main.uiGroup.set_child_above_sibling(actor, null);
 }
 
+export class UnredirectCoordinator {
+    constructor() {
+        this._requesters = new Set();
+        this._disabled = false;
+    }
+
+    setNeeded(key, needed) {
+        if (needed)
+            this._requesters.add(key);
+        else
+            this._requesters.delete(key);
+
+        const shouldDisable = this._requesters.size > 0;
+        if (shouldDisable === this._disabled)
+            return;
+
+        if (!global.compositor)
+            return;
+
+        if (shouldDisable) {
+            if (typeof global.compositor.disable_unredirect === 'function') {
+                global.compositor.disable_unredirect();
+                this._disabled = true;
+            }
+        } else {
+            if (typeof global.compositor.enable_unredirect === 'function')
+                global.compositor.enable_unredirect();
+            this._disabled = false;
+        }
+    }
+
+    destroy() {
+        this._requesters.clear();
+        if (this._disabled && global.compositor &&
+            typeof global.compositor.enable_unredirect === 'function')
+            global.compositor.enable_unredirect();
+        this._disabled = false;
+    }
+}
+
 export class IslandVisibilityController {
-    constructor(settings) {
+    constructor(settings, monitorIndex, unredirectCoordinator) {
         this._settings = settings;
+        this._monitorIndex = monitorIndex;
+        this._unredirect = unredirectCoordinator;
+        this._unredirectKey = `monitor_${monitorIndex}`;
         this._islands = new Map();
         this._trackedWindows = new Set();
         this._evalIdleId = 0;
         this._fullscreenFollowupId = 0;
         this._pointerWatchId = 0;
+        this._previewPauseId = 0;
+        this._previewPaused = false;
         this._stageCaptureId = 0;
-        this._unredirectDisabled = false;
 
         this._connectGlobalSignals();
         this._trackExistingWindows();
     }
 
+    setMonitorIndex(monitorIndex) {
+        if (this._monitorIndex === monitorIndex)
+            return;
+        this._unredirect?.setNeeded(this._unredirectKey, false);
+        this._monitorIndex = monitorIndex;
+        this._unredirectKey = `monitor_${monitorIndex}`;
+        this.repositionTriggers();
+        this.scheduleEvaluate();
+    }
+
+    _getMonitor() {
+        const monitors = Main.layoutManager?.monitors;
+        if (!monitors || monitors.length === 0)
+            return null;
+        if (this._monitorIndex >= 0 && this._monitorIndex < monitors.length)
+            return monitors[this._monitorIndex];
+        return Main.layoutManager.primaryMonitor ?? null;
+    }
+
+    _getTriggerHeight() {
+        return Math.max(1, Math.min(10, this._settings.get_int('trigger-height')));
+    }
+
+    pauseIntellihide(durationMs = 3200) {
+        this._previewPaused = true;
+        if (this._previewPauseId) {
+            GLib.source_remove(this._previewPauseId);
+            this._previewPauseId = 0;
+        }
+
+        this.scheduleEvaluate();
+
+        this._previewPauseId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, durationMs, () => {
+            this._previewPauseId = 0;
+            this._previewPaused = false;
+
+            // Keep any island revealed if the user is actively hovering over it when preview ends
+            const monitor = this._getMonitor();
+            const [px, py] = global.get_pointer();
+            for (const entry of this._islands.values()) {
+                if (entry.enabled && this._isPointerInIslandZone(entry, monitor, px, py))
+                    entry.revealed = true;
+            }
+            this.scheduleEvaluate();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    revealIsland(id) {
+        const entry = this._islands.get(id);
+        if (!entry || !entry.enabled)
+            return;
+
+        this._cancelRevealTimer(entry);
+        this._cancelHideDelay(entry);
+        entry.revealed = true;
+        this._setIslandHidden(entry, false);
+        entry.trigger.hide();
+        this._ensurePointerWatch();
+        this._syncFullscreenUnredirect(this._getMonitor());
+    }
+
+    repositionTriggers() {
+        for (const entry of this._islands.values())
+            this._positionTrigger(entry);
+    }
+
     registerIsland(id, actor, hasOpenMenu, callbacks = {}) {
         const trigger = new St.Widget({
-            name: `bottomIslandTrigger_${id}`,
+            name: `bottomIslandTrigger_${this._monitorIndex}_${id}`,
             reactive: true,
             visible: false,
             style: 'background-color: transparent;',
@@ -158,7 +267,7 @@ export class IslandVisibilityController {
     }
 
     evaluateAll() {
-        const monitor = Main.layoutManager.primaryMonitor;
+        const monitor = this._getMonitor();
         for (const entry of this._islands.values())
             this._evaluateIsland(entry, monitor);
 
@@ -179,8 +288,13 @@ export class IslandVisibilityController {
             GLib.source_remove(this._pointerWatchId);
             this._pointerWatchId = 0;
         }
+        if (this._previewPauseId) {
+            GLib.source_remove(this._previewPauseId);
+            this._previewPauseId = 0;
+        }
+        this._previewPaused = false;
         this._disconnectStageEdgeCapture();
-        this._setUnredirectDisabled(false);
+        this._unredirect?.setNeeded(this._unredirectKey, false);
 
         global.display.disconnectObject(this);
         global.workspace_manager.disconnectObject(this);
@@ -250,8 +364,7 @@ export class IslandVisibilityController {
 
         Main.layoutManager.connectObject(
             'monitors-changed', () => {
-                for (const entry of this._islands.values())
-                    this._positionTrigger(entry);
+                this.repositionTriggers();
                 this.scheduleEvaluate();
             },
             this
@@ -286,10 +399,11 @@ export class IslandVisibilityController {
     }
 
     _positionTrigger(entry) {
-        const monitor = Main.layoutManager.primaryMonitor;
+        const monitor = this._getMonitor();
         if (!monitor || !entry.trigger)
             return;
 
+        const triggerH = this._getTriggerHeight();
         const minX = monitor.x;
         const maxX = monitor.x + monitor.width;
         const x1 = Math.max(minX, entry.rect.x - TRIGGER_XPAD);
@@ -298,9 +412,9 @@ export class IslandVisibilityController {
 
         entry.trigger.set_position(
             Math.round(x1),
-            Math.round(monitor.y + monitor.height - TRIGGER_HEIGHT)
+            Math.round(monitor.y + monitor.height - triggerH)
         );
-        entry.trigger.set_size(Math.round(width), TRIGGER_HEIGHT);
+        entry.trigger.set_size(Math.round(width), triggerH);
     }
 
     _isIslandColliding(entry, monitor) {
@@ -311,7 +425,6 @@ export class IslandVisibilityController {
         if (!ws)
             return false;
 
-        const primaryIndex = Main.layoutManager.primaryIndex;
         const ix1 = entry.rect.x;
         const iy1 = entry.rect.y;
         const ix2 = ix1 + entry.rect.width;
@@ -322,7 +435,7 @@ export class IslandVisibilityController {
                 continue;
             if (!COLLIDING_WINDOW_TYPES.has(win.window_type))
                 continue;
-            if (win.get_monitor() !== primaryIndex)
+            if (win.get_monitor() !== this._monitorIndex)
                 continue;
 
             const wr = win.get_frame_rect();
@@ -350,10 +463,10 @@ export class IslandVisibilityController {
         const inFullscreen = Boolean(monitor?.inFullscreen) && !inOverview;
         const hideInFullscreen = this._settings.get_boolean('hide-in-fullscreen');
         const revealInFullscreen = this._settings.get_boolean('reveal-in-fullscreen');
-        const intellihide = this._settings.get_boolean('intellihide');
+        const intellihide = this._settings.get_boolean('intellihide') && !this._previewPaused;
         const menuOpen = Boolean(entry.hasOpenMenu?.());
 
-        const hiddenByFullscreen = inFullscreen && hideInFullscreen;
+        const hiddenByFullscreen = inFullscreen && hideInFullscreen && !this._previewPaused;
         const hiddenByCollision = !inOverview && !hiddenByFullscreen &&
             intellihide && this._isIslandColliding(entry, monitor);
         const shouldHideBase = hiddenByFullscreen || hiddenByCollision;
@@ -398,7 +511,6 @@ export class IslandVisibilityController {
         const slideDist = Math.round(islandHeight + bottomMargin + 16);
 
         if (entry.hidden === hide) {
-            // Self-heal if an actor was ever left invisible/transparent while logically shown
             if (!hide && (!actor.visible || actor.opacity < 255 || Math.abs(actor.translation_y) > 0.5)) {
                 actor.remove_all_transitions();
                 raiseAboveWindows(actor);
@@ -458,7 +570,7 @@ export class IslandVisibilityController {
         if (!entry.enabled || !entry.hidden || entry.revealed)
             return;
 
-        const monitor = Main.layoutManager.primaryMonitor;
+        const monitor = this._getMonitor();
         if (!monitor)
             return;
 
@@ -469,8 +581,12 @@ export class IslandVisibilityController {
         const revealNow = () => {
             entry.revealTimerId = 0;
             entry.revealed = true;
-            this._setUnredirectDisabled(inFullscreen);
-            this._evaluateIsland(entry, Main.layoutManager.primaryMonitor);
+            const curMon = this._getMonitor();
+            this._unredirect?.setNeeded(
+                this._unredirectKey,
+                Boolean(curMon?.inFullscreen) && !Main.overview.visible
+            );
+            this._evaluateIsland(entry, curMon);
             this._syncStageEdgeCapture();
             this._ensurePointerWatch();
         };
@@ -481,14 +597,15 @@ export class IslandVisibilityController {
 
             entry.revealTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, FULLSCREEN_DWELL_MS, () => {
                 entry.revealTimerId = 0;
-                const mon = Main.layoutManager.primaryMonitor;
+                const mon = this._getMonitor();
                 if (!mon)
                     return GLib.SOURCE_REMOVE;
 
                 const [px, py] = global.get_pointer();
                 const inColumn = px >= entry.rect.x - TRIGGER_XPAD &&
                     px <= entry.rect.x + entry.rect.width + TRIGGER_XPAD;
-                const nearBottom = py >= mon.y + mon.height - FULLSCREEN_DWELL_TOLERANCE;
+                const nearBottom = py >= mon.y + mon.height - FULLSCREEN_DWELL_TOLERANCE &&
+                    py <= mon.y + mon.height;
 
                 if (inColumn && nearBottom)
                     revealNow();
@@ -502,7 +619,7 @@ export class IslandVisibilityController {
 
     _syncStageEdgeCapture() {
         let anyHiddenRevealable = false;
-        const monitor = Main.layoutManager.primaryMonitor;
+        const monitor = this._getMonitor();
         const inFullscreen = Boolean(monitor?.inFullscreen) && !Main.overview.visible;
         const canReveal = !inFullscreen || this._settings.get_boolean('reveal-in-fullscreen');
 
@@ -521,12 +638,15 @@ export class IslandVisibilityController {
                     if (event.type() !== Clutter.EventType.MOTION)
                         return Clutter.EVENT_PROPAGATE;
 
-                    const mon = Main.layoutManager.primaryMonitor;
+                    const mon = this._getMonitor();
                     if (!mon)
                         return Clutter.EVENT_PROPAGATE;
 
                     const [px, py] = event.get_coords();
-                    if (py < mon.y + mon.height - EDGE_CAPTURE_THRESHOLD)
+                    const threshold = this._getTriggerHeight();
+                    if (px < mon.x || px > mon.x + mon.width)
+                        return Clutter.EVENT_PROPAGATE;
+                    if (py < mon.y + mon.height - threshold || py > mon.y + mon.height)
                         return Clutter.EVENT_PROPAGATE;
 
                     for (const entry of this._islands.values()) {
@@ -566,26 +686,7 @@ export class IslandVisibilityController {
             }
         }
 
-        this._setUnredirectDisabled(anyShownOverFullscreen);
-    }
-
-    _setUnredirectDisabled(disable) {
-        if (this._unredirectDisabled === disable)
-            return;
-
-        if (!global.compositor)
-            return;
-
-        if (disable) {
-            if (typeof global.compositor.disable_unredirect === 'function') {
-                global.compositor.disable_unredirect();
-                this._unredirectDisabled = true;
-            }
-        } else {
-            if (typeof global.compositor.enable_unredirect === 'function')
-                global.compositor.enable_unredirect();
-            this._unredirectDisabled = false;
-        }
+        this._unredirect?.setNeeded(this._unredirectKey, anyShownOverFullscreen);
     }
 
     _cancelRevealTimer(entry) {
@@ -619,7 +720,7 @@ export class IslandVisibilityController {
             return;
 
         this._pointerWatchId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, POINTER_POLL_MS, () => {
-            const monitor = Main.layoutManager.primaryMonitor;
+            const monitor = this._getMonitor();
             const [px, py] = global.get_pointer();
             let anyRevealed = false;
 
@@ -637,9 +738,10 @@ export class IslandVisibilityController {
                     entry.hideDelayId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, HIDE_GRACE_MS, () => {
                         entry.hideDelayId = 0;
                         entry.revealed = false;
-                        this._evaluateIsland(entry, Main.layoutManager.primaryMonitor);
+                        const mon = this._getMonitor();
+                        this._evaluateIsland(entry, mon);
                         this._syncStageEdgeCapture();
-                        this._syncFullscreenUnredirect(Main.layoutManager.primaryMonitor);
+                        this._syncFullscreenUnredirect(mon);
                         return GLib.SOURCE_REMOVE;
                     });
                 }

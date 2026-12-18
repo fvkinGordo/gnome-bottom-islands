@@ -26,6 +26,11 @@
       <summary>Mostrar isla derecha (hora y centro de control)</summary>
       <description>Muestra el mini-dock derecho con la hora/notificaciones y el centro de control.</description>
     </key>
+    <key name="show-tray-icons" type="b">
+      <default>true</default>
+      <summary>Mostrar íconos de bandeja del sistema</summary>
+      <description>Mueve a la isla derecha los íconos de bandeja (Discord, Steam, OBS, AppIndicator, etc.) que estaban en la barra superior.</description>
+    </key>
     <key name="show-apps-button" type="b">
       <default>true</default>
       <summary>Mostrar botón de todas las apps</summary>
@@ -45,6 +50,12 @@
       <default>true</default>
       <summary>Efecto lupa en los íconos</summary>
       <description>Amplía suavemente el ícono bajo el cursor y sus vecinos en el dock central.</description>
+    </key>
+    <key name="tooltip-delay-ms" type="i">
+      <range min="0" max="1000"/>
+      <default>220</default>
+      <summary>Retardo de tooltips (ms)</summary>
+      <description>Tiempo de espera antes de mostrar el nombre de cada app al apoyar el cursor.</description>
     </key>
     <key name="swap-right-order" type="b">
       <default>false</default>
@@ -73,7 +84,7 @@
       <range min="36" max="88"/>
       <default>52</default>
       <summary>Altura unificada de las 3 islas (px)</summary>
-      <description>Altura exacta compartida por los 3 docks inferiores.</description>
+      <description>Altura exterior exacta compartida por los 3 docks inferiores.</description>
     </key>
     <key name="icon-size" type="i">
       <range min="20" max="64"/>
@@ -112,6 +123,28 @@
       <default>true</default>
       <summary>Revelar islas con el mouse en pantalla completa</summary>
       <description>Permite mostrar cada isla individualmente en pantalla completa al mover el mouse a su zona del borde inferior.</description>
+    </key>
+    <key name="trigger-height" type="i">
+      <range min="1" max="10"/>
+      <default>2</default>
+      <summary>Sensibilidad del borde inferior (px)</summary>
+      <description>Altura de la franja invisible en el borde inferior que revela una isla oculta (2px evita disparos accidentales en YouTube/VS Code).</description>
+    </key>
+    <key name="monitor-mode" type="s">
+      <choices>
+        <choice value="primary"/>
+        <choice value="specific"/>
+        <choice value="all"/>
+      </choices>
+      <default>'primary'</default>
+      <summary>Modo multi-monitor</summary>
+      <description>Dónde mostrar las islas: solo en el monitor principal (primary), en un monitor específico (specific) o en todos los monitores (all).</description>
+    </key>
+    <key name="monitor-index" type="i">
+      <range min="0" max="7"/>
+      <default>0</default>
+      <summary>Índice de monitor específico</summary>
+      <description>Número de monitor (0 = primero) cuando el modo multi-monitor está en específico.</description>
     </key>
   </schema>
 </schemalist>
