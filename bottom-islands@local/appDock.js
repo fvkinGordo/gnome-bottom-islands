@@ -13,9 +13,9 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {raisePopupAboveIslands} from './islandVisibility.js';
 
 const MIN_ICON_SIZE = 20;
-const BUTTON_HPADDING = 14;
+const BUTTON_HPADDING = 10;
 const APPS_SPACING = 4;
-const ISLAND_HPADDING = 22;
+const ISLAND_HPADDING = 20;
 const SEPARATOR_WIDTH = 12;
 const SCROLL_BTNS_WIDTH = 44;
 const SCROLL_STEP_PX = 140;
@@ -243,10 +243,8 @@ export class CenterAppDock {
             this._settings.get_int('border-radius'),
             Math.floor(height / 2)
         );
-        // Full pill/circle when outer island is pill-shaped, concentric radius when more squared
-        if (outerRadius >= Math.floor(height / 2) - 3)
-            return 999;
-        return Math.max(4, outerRadius - 4);
+        // Concentric rounded-rectangle corners matching macOS Dock geometry (e.g. 16px outer -> 10px inner)
+        return Math.max(4, outerRadius - 6);
     }
 
     syncButtonRadii() {
@@ -536,7 +534,8 @@ export class CenterAppDock {
         const desiredIconSize = this._settings.get_int('icon-size');
         const showAppsBtn = this._settings.get_boolean('show-apps-button');
 
-        const maxFittingIcon = Math.max(MIN_ICON_SIZE, islandHeight - 20);
+        // Fit comfortably inside the unified macOS Dock height (including padding, dot & magnification)
+        const maxFittingIcon = Math.max(MIN_ICON_SIZE, islandHeight - 18);
         const baseIconSize = Math.min(desiredIconSize, maxFittingIcon);
 
         const showAppsWidth = showAppsBtn
@@ -755,6 +754,7 @@ export class CenterAppDock {
             if (GLib.get_monotonic_time() - this._lastDragEndUs < 220000)
                 return;
             this._hideTooltip();
+            this._pulseIconClick(iconBin);
             this._activateApp(app, clickedButton);
         });
 
@@ -1001,7 +1001,32 @@ export class CenterAppDock {
         }
     }
 
-    // --- Magnification ---
+    // --- macOS-style Bell-Curve Magnification & Tactile Click Pulse ---
+
+    _pulseIconClick(iconBin) {
+        if (!iconBin)
+            return;
+        iconBin.ease({
+            scale_x: 0.88,
+            scale_y: 0.88,
+            duration: 75,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            onComplete: () => {
+                if (!this.actor || !iconBin || !iconBin.get_stage())
+                    return;
+                const hovered = this._hoveredIndex >= 0 &&
+                    this._orderedItems[this._hoveredIndex]?.iconBin === iconBin &&
+                    this._settings.get_boolean('dock-magnification');
+                const restore = hovered ? 1.18 : 1.0;
+                iconBin.ease({
+                    scale_x: restore,
+                    scale_y: restore,
+                    duration: 140,
+                    mode: Clutter.AnimationMode.EASE_OUT_BACK,
+                });
+            },
+        });
+    }
 
     _setHoveredIndex(idx) {
         if (this._hoveredIndex === idx)
@@ -1021,10 +1046,13 @@ export class CenterAppDock {
             if (useMag && idx >= 0) {
                 const dist = Math.abs(i - idx);
                 if (dist === 0) {
-                    targetScale = 1.14;
-                    targetLift = -1;
+                    targetScale = 1.18;
+                    targetLift = -2;
                 } else if (dist === 1) {
-                    targetScale = 1.06;
+                    targetScale = 1.09;
+                    targetLift = -1;
+                } else if (dist === 2) {
+                    targetScale = 1.03;
                     targetLift = 0;
                 }
             }
@@ -1034,7 +1062,7 @@ export class CenterAppDock {
                 scale_y: targetScale,
                 translation_y: targetLift,
                 duration: 135,
-                mode: targetScale > 1.10
+                mode: targetScale > 1.12
                     ? Clutter.AnimationMode.EASE_OUT_BACK
                     : Clutter.AnimationMode.EASE_OUT_QUAD,
             });

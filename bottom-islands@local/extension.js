@@ -839,12 +839,12 @@ export default class BottomIslandsExtension extends Extension {
         const showBorder = this._settings.get_boolean('show-border');
 
         const borderRule = showBorder
-            ? 'border: 1px solid rgba(255, 255, 255, 0.12);'
+            ? 'border: 1px solid rgba(255, 255, 255, 0.18);'
             : 'border: 1px solid transparent;';
 
         const inlineStyle = [
             `border-radius: ${clampedRadius}px;`,
-            `background-color: rgba(36, 36, 38, ${opacity.toFixed(2)});`,
+            `background-color: rgba(28, 28, 32, ${opacity.toFixed(2)});`,
             borderRule,
         ].join(' ');
 

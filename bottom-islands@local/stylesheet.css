@@ -1,32 +1,33 @@
-/* Bottom Islands - Unified 3-dock bottom layout for GNOME Shell */
+/* Bottom Islands - macOS Dock-inspired unified 3-island bottom layout */
 
 .bottom-island {
-    padding: 3px 8px;
+    padding: 4px 10px;
     spacing: 2px;
     font-weight: bold;
     color: #ffffff;
-    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.36);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.44);
     transition-duration: 180ms;
 }
 
 .bottom-island-left {
-    padding: 3px 10px;
+    padding: 4px 10px;
 }
 
 .bottom-island-center {
-    padding: 3px 6px;
-    spacing: 3px;
-}
-
-.bottom-island-right {
-    padding: 3px 10px;
+    padding: 4px 8px;
     spacing: 4px;
 }
 
+.bottom-island-right {
+    padding: 4px 10px;
+    spacing: 4px;
+}
+
+/* macOS Dock-style hairline vertical divider */
 .bottom-island-separator {
     width: 1px;
-    background-color: rgba(255, 255, 255, 0.16);
-    margin: 9px 4px;
+    background-color: rgba(255, 255, 255, 0.22);
+    margin: 7px 5px;
 }
 
 /* System Tray / AppIndicator icons inside right island */
@@ -34,14 +35,14 @@
     spacing: 2px;
 }
 
-/* Center Apps Dock */
+/* Center Apps Dock (macOS Dock anatomy: clean icon shelf, no hover boxes behind icons) */
 .bottom-dock-scroll {
     padding: 0;
     margin: 0;
 }
 
 .bottom-dock-scroll-btn {
-    border-radius: 999px;
+    border-radius: 8px;
     padding: 4px 3px;
     background-color: transparent;
     color: rgba(255, 255, 255, 0.85);
@@ -49,7 +50,7 @@
 }
 
 .bottom-dock-scroll-btn:hover {
-    background-color: rgba(255, 255, 255, 0.18);
+    background-color: rgba(255, 255, 255, 0.14);
     color: #ffffff;
 }
 
@@ -57,13 +58,102 @@
     opacity: 0.25;
 }
 
-.bottom-dock-app-button.dragging-slot {
+.bottom-dock-apps-box {
+    spacing: 4px;
+}
+
+.bottom-dock-apps-separator {
+    margin: 8px 5px;
+}
+
+.bottom-dock-app-button {
+    border-radius: 10px;
+    padding: 3px 5px 1px 5px;
+    background-color: transparent;
+    transition-duration: 120ms;
+}
+
+/* macOS Dock icons don't draw gray boxes on hover/focus; feedback is icon zoom + dot indicator */
+.bottom-dock-app-button:hover,
+.bottom-dock-app-button:focus,
+.bottom-dock-app-button.focused,
+.bottom-dock-app-button.focused:hover {
+    background-color: transparent;
+}
+
+.bottom-dock-app-button:checked {
     background-color: rgba(255, 255, 255, 0.14);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+
+.bottom-dock-app-button.dragging-slot {
+    background-color: rgba(255, 255, 255, 0.10);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24);
 }
 
 .bottom-dock-drag-ghost {
-    icon-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+    icon-shadow: 0 8px 20px rgba(0, 0, 0, 0.52);
+}
+
+.bottom-dock-app-content {
+    spacing: 3px;
+}
+
+.bottom-dock-indicators {
+    spacing: 3px;
+    min-height: 4px;
+}
+
+/* Iconic macOS small circular running dot below active icons */
+.bottom-dock-dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.55);
+    transition-duration: 150ms;
+}
+
+.bottom-dock-dot.focused {
+    width: 5px;
+    height: 5px;
+    border-radius: 999px;
+    background-color: #ffffff;
+    box-shadow: 0 0 6px rgba(255, 255, 255, 0.65);
+}
+
+.bottom-dock-dot-placeholder {
+    width: 4px;
+    height: 4px;
+    background-color: transparent;
+}
+
+.bottom-dock-show-apps {
+    border-radius: 10px;
+    padding: 6px 8px;
+}
+
+.bottom-dock-show-apps:hover,
+.bottom-dock-show-apps:focus {
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.bottom-dock-show-apps:active,
+.bottom-dock-show-apps:checked {
+    background-color: rgba(255, 255, 255, 0.20);
+}
+
+.bottom-dock-show-apps-icon {
+    color: rgba(255, 255, 255, 0.92);
+}
+
+/* macOS-style floating Dock label tooltip */
+.bottom-dock-tooltip {
+    padding: 5px 11px;
+    border-radius: 9px;
+    font-size: 0.9em;
+    font-weight: bold;
+    background-color: rgba(32, 32, 36, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
 }
 
 /* Secondary monitor workspace & clock mirror widgets */
@@ -98,111 +188,32 @@
     color: #ffffff;
 }
 
-.bottom-dock-apps-box {
-    spacing: 3px;
-}
-
-.bottom-dock-apps-separator {
-    margin: 10px 3px;
-}
-
-.bottom-dock-app-button {
-    border-radius: 999px;
-    padding: 2px 7px 1px 7px;
-    background-color: transparent;
-    transition-duration: 140ms;
-}
-
-.bottom-dock-app-button:hover,
-.bottom-dock-app-button:focus {
-    background-color: rgba(255, 255, 255, 0.17);
-}
-
-.bottom-dock-app-button:active,
-.bottom-dock-app-button:checked {
-    background-color: rgba(255, 255, 255, 0.28);
-}
-
-.bottom-dock-app-button.focused {
-    background-color: rgba(255, 255, 255, 0.12);
-}
-
-.bottom-dock-app-button.focused:hover {
-    background-color: rgba(255, 255, 255, 0.21);
-}
-
-.bottom-dock-app-content {
-    spacing: 3px;
-}
-
-.bottom-dock-indicators {
-    spacing: 3px;
-    min-height: 4px;
-}
-
-.bottom-dock-dot {
-    width: 4px;
-    height: 4px;
-    border-radius: 999px;
-    background-color: rgba(255, 255, 255, 0.65);
-    transition-duration: 150ms;
-}
-
-.bottom-dock-dot.focused {
-    width: 12px;
-    height: 4px;
-    border-radius: 999px;
-    background-color: #ffffff;
-}
-
-.bottom-dock-dot-placeholder {
-    width: 4px;
-    height: 4px;
-    background-color: transparent;
-}
-
-.bottom-dock-show-apps {
-    border-radius: 999px;
-    padding: 6px 9px;
-}
-
-.bottom-dock-show-apps-icon {
-    color: rgba(255, 255, 255, 0.92);
-}
-
-.bottom-dock-tooltip {
-    padding: 5px 10px;
-    border-radius: 999px;
-    font-size: 0.9em;
-    font-weight: bold;
-}
-
-/* Replicate native GNOME Shell #panel .panel-button styles inside side islands */
+/* Side island buttons using concentric macOS rounded-rectangle corners */
 .bottom-island .panel-button {
     transition-duration: 150ms;
     border: 3px solid transparent;
     background-color: transparent;
-    border-radius: 999px;
+    border-radius: 10px;
     font-weight: bold;
     color: #ffffff;
     box-shadow: inset 0 0 0 100px transparent;
-    -natural-hpadding: 12px;
+    -natural-hpadding: 10px;
     -minimum-hpadding: 6px;
 }
 
 .bottom-island .panel-button:focus,
 .bottom-island .panel-button:hover {
-    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.17);
+    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.14);
 }
 
 .bottom-island .panel-button:active,
 .bottom-island .panel-button:checked {
-    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.28);
+    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.24);
 }
 
 .bottom-island .panel-button:active:hover,
 .bottom-island .panel-button:checked:hover {
-    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.32);
+    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.28);
 }
 
 /* Activities / Workspace indicator dots */
@@ -228,23 +239,23 @@
 .bottom-island .panel-button.clock-display .clock {
     transition-duration: 150ms;
     border: 3px solid transparent;
-    border-radius: 999px;
-    padding: 4px 10px;
+    border-radius: 10px;
+    padding: 4px 9px;
 }
 
 .bottom-island .panel-button.clock-display:focus .clock,
 .bottom-island .panel-button.clock-display:hover .clock {
-    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.17);
+    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.14);
 }
 
 .bottom-island .panel-button.clock-display:active .clock,
 .bottom-island .panel-button.clock-display:checked .clock {
-    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.28);
+    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.24);
 }
 
 .bottom-island .panel-button.clock-display:active .clock:hover,
 .bottom-island .panel-button.clock-display:checked .clock:hover {
-    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.32);
+    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.28);
 }
 
 .bottom-island .panel-button.clock-display .messages-indicator {
@@ -279,6 +290,7 @@
 
 .bottom-island .panel-button.screen-recording-indicator {
     color: #fafafb;
+    border-radius: 10px;
     box-shadow: inset 0 0 0 100px #c01c28;
 }
 
@@ -294,6 +306,7 @@
 
 .bottom-island .panel-button.screen-sharing-indicator {
     color: #fafafb;
+    border-radius: 10px;
     box-shadow: inset 0 0 0 100px #ff7800;
 }
 

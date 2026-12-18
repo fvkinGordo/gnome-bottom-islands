@@ -64,7 +64,7 @@
     </key>
     <key name="bottom-margin" type="i">
       <range min="0" max="120"/>
-      <default>10</default>
+      <default>8</default>
       <summary>Margen inferior (px)</summary>
       <description>Separación desde el borde inferior de la pantalla.</description>
     </key>
@@ -82,25 +82,25 @@
     </key>
     <key name="island-height" type="i">
       <range min="36" max="88"/>
-      <default>52</default>
+      <default>56</default>
       <summary>Altura unificada de las 3 islas (px)</summary>
       <description>Altura exterior exacta compartida por los 3 docks inferiores.</description>
     </key>
     <key name="icon-size" type="i">
       <range min="20" max="64"/>
-      <default>34</default>
+      <default>40</default>
       <summary>Tamaño máximo de íconos (px)</summary>
       <description>Tamaño deseado de los íconos de apps. Se ajusta automáticamente si abrís muchas apps para evitar solapamientos.</description>
     </key>
     <key name="border-radius" type="i">
       <range min="0" max="48"/>
-      <default>24</default>
+      <default>16</default>
       <summary>Radio de bordes (px)</summary>
-      <description>Curvatura de las esquinas de las 3 islas.</description>
+      <description>Curvatura de las esquinas de las 3 islas (estilo macOS ~16px).</description>
     </key>
     <key name="background-opacity" type="i">
       <range min="0" max="100"/>
-      <default>82</default>
+      <default>74</default>
       <summary>Opacidad del fondo (%)</summary>
       <description>Nivel de transparencia compartido por las 3 islas.</description>
     </key>
