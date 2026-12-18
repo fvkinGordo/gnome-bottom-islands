@@ -1,0 +1,479 @@
+import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import St from 'gi://St';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+const ANIMATION_DURATION = 180;
+const TRIGGER_HEIGHT = 4;
+const TRIGGER_XPAD = 8;
+const HOVER_PAD = 10;
+const HIDE_GRACE_MS = 280;
+const FULLSCREEN_DWELL_MS = 80;
+const POINTER_POLL_MS = 120;
+
+const COLLIDING_WINDOW_TYPES = new Set([
+    Meta.WindowType.NORMAL,
+    Meta.WindowType.DIALOG,
+    Meta.WindowType.MODAL_DIALOG,
+    Meta.WindowType.UTILITY,
+]);
+
+export class IslandVisibilityController {
+    constructor(settings) {
+        this._settings = settings;
+        this._islands = new Map();
+        this._trackedWindows = new Set();
+        this._evalIdleId = 0;
+        this._pointerWatchId = 0;
+
+        this._connectGlobalSignals();
+        this._trackExistingWindows();
+    }
+
+    registerIsland(id, actor, hasOpenMenu) {
+        const trigger = new St.Widget({
+            name: `bottomIslandTrigger_${id}`,
+            reactive: true,
+            visible: false,
+            style: 'background-color: transparent;',
+        });
+
+        Main.layoutManager.addChrome(trigger, {
+            affectsStruts: false,
+            trackFullscreen: false,
+        });
+
+        const entry = {
+            id,
+            actor,
+            trigger,
+            hasOpenMenu,
+            enabled: false,
+            hidden: false,
+            revealed: false,
+            rect: {x: 0, y: 0, width: 0, height: 0},
+            revealTimerId: 0,
+            hideDelayId: 0,
+        };
+
+        trigger.connectObject(
+            'enter-event', () => {
+                this._onTriggerEnter(entry);
+                return Clutter.EVENT_PROPAGATE;
+            },
+            'leave-event', () => {
+                this._cancelRevealTimer(entry);
+                return Clutter.EVENT_PROPAGATE;
+            },
+            this
+        );
+
+        actor.connectObject(
+            'enter-event', () => {
+                this._cancelHideDelay(entry);
+                return Clutter.EVENT_PROPAGATE;
+            },
+            'leave-event', () => {
+                if (entry.revealed)
+                    this._ensurePointerWatch();
+                return Clutter.EVENT_PROPAGATE;
+            },
+            this
+        );
+
+        this._islands.set(id, entry);
+    }
+
+    setIslandEnabled(id, enabled) {
+        const entry = this._islands.get(id);
+        if (!entry)
+            return;
+
+        entry.enabled = Boolean(enabled);
+        if (!entry.enabled) {
+            this._cancelRevealTimer(entry);
+            this._cancelHideDelay(entry);
+            entry.revealed = false;
+            entry.hidden = false;
+            entry.trigger.hide();
+        }
+        this.scheduleEvaluate();
+    }
+
+    updateIslandRect(id, x, y, width, height) {
+        const entry = this._islands.get(id);
+        if (!entry)
+            return;
+
+        entry.rect = {
+            x: Math.round(x),
+            y: Math.round(y),
+            width: Math.round(width),
+            height: Math.round(height),
+        };
+
+        this._positionTrigger(entry);
+        this.scheduleEvaluate();
+    }
+
+    isIslandHidden(id) {
+        const entry = this._islands.get(id);
+        return Boolean(entry?.hidden);
+    }
+
+    scheduleEvaluate() {
+        if (this._evalIdleId)
+            return;
+
+        this._evalIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._evalIdleId = 0;
+            this.evaluateAll();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    evaluateAll() {
+        const monitor = Main.layoutManager.primaryMonitor;
+        for (const entry of this._islands.values())
+            this._evaluateIsland(entry, monitor);
+    }
+
+    destroy() {
+        if (this._evalIdleId) {
+            GLib.source_remove(this._evalIdleId);
+            this._evalIdleId = 0;
+        }
+        if (this._pointerWatchId) {
+            GLib.source_remove(this._pointerWatchId);
+            this._pointerWatchId = 0;
+        }
+
+        global.display.disconnectObject(this);
+        global.workspace_manager.disconnectObject(this);
+        Main.overview.disconnectObject(this);
+        Main.layoutManager.disconnectObject(this);
+
+        for (const win of this._trackedWindows)
+            win.disconnectObject(this);
+        this._trackedWindows.clear();
+
+        for (const entry of this._islands.values()) {
+            this._cancelRevealTimer(entry);
+            this._cancelHideDelay(entry);
+
+            entry.actor?.disconnectObject(this);
+            if (entry.actor) {
+                entry.actor.remove_all_transitions();
+                entry.actor.translation_y = 0;
+                entry.actor.opacity = 255;
+                entry.actor.reactive = true;
+            }
+
+            entry.trigger?.disconnectObject(this);
+            if (entry.trigger) {
+                if (entry.trigger.get_parent())
+                    Main.layoutManager.removeChrome(entry.trigger);
+                entry.trigger.destroy();
+            }
+        }
+        this._islands.clear();
+    }
+
+    _connectGlobalSignals() {
+        global.display.connectObject(
+            'window-created', (_display, win) => {
+                this._trackWindow(win);
+                this.scheduleEvaluate();
+            },
+            'notify::focus-window', () => this.scheduleEvaluate(),
+            'in-fullscreen-changed', () => this.scheduleEvaluate(),
+            'restacked', () => this.scheduleEvaluate(),
+            'grab-op-end', () => this.scheduleEvaluate(),
+            this
+        );
+
+        global.workspace_manager.connectObject(
+            'active-workspace-changed', () => this.scheduleEvaluate(),
+            this
+        );
+
+        Main.overview.connectObject(
+            'showing', () => this.scheduleEvaluate(),
+            'shown', () => this.scheduleEvaluate(),
+            'hiding', () => this.scheduleEvaluate(),
+            'hidden', () => this.scheduleEvaluate(),
+            this
+        );
+
+        Main.layoutManager.connectObject(
+            'monitors-changed', () => {
+                for (const entry of this._islands.values())
+                    this._positionTrigger(entry);
+                this.scheduleEvaluate();
+            },
+            this
+        );
+    }
+
+    _trackExistingWindows() {
+        for (const actor of global.get_window_actors()) {
+            if (actor.meta_window)
+                this._trackWindow(actor.meta_window);
+        }
+    }
+
+    _trackWindow(win) {
+        if (!win || this._trackedWindows.has(win))
+            return;
+
+        this._trackedWindows.add(win);
+        win.connectObject(
+            'position-changed', () => this.scheduleEvaluate(),
+            'size-changed', () => this.scheduleEvaluate(),
+            'notify::minimized', () => this.scheduleEvaluate(),
+            'notify::fullscreen', () => this.scheduleEvaluate(),
+            'workspace-changed', () => this.scheduleEvaluate(),
+            'unmanaged', () => {
+                win.disconnectObject(this);
+                this._trackedWindows.delete(win);
+                this.scheduleEvaluate();
+            },
+            this
+        );
+    }
+
+    _positionTrigger(entry) {
+        const monitor = Main.layoutManager.primaryMonitor;
+        if (!monitor || !entry.trigger)
+            return;
+
+        const minX = monitor.x;
+        const maxX = monitor.x + monitor.width;
+        const x1 = Math.max(minX, entry.rect.x - TRIGGER_XPAD);
+        const x2 = Math.min(maxX, entry.rect.x + entry.rect.width + TRIGGER_XPAD);
+        const width = Math.max(24, x2 - x1);
+
+        entry.trigger.set_position(Math.round(x1), Math.round(monitor.y + monitor.height - TRIGGER_HEIGHT));
+        entry.trigger.set_size(Math.round(width), TRIGGER_HEIGHT);
+    }
+
+    _isIslandColliding(entry, monitor) {
+        if (!monitor || entry.rect.width <= 0 || entry.rect.height <= 0)
+            return false;
+
+        const ws = global.workspace_manager.get_active_workspace();
+        if (!ws)
+            return false;
+
+        const primaryIndex = Main.layoutManager.primaryIndex;
+        const ix1 = entry.rect.x;
+        const iy1 = entry.rect.y;
+        const ix2 = ix1 + entry.rect.width;
+        const iy2 = monitor.y + monitor.height; // include bottom margin under the island
+
+        for (const win of ws.list_windows()) {
+            if (win.minimized || win.is_skip_taskbar() || !win.showing_on_its_workspace())
+                continue;
+            if (!COLLIDING_WINDOW_TYPES.has(win.window_type))
+                continue;
+            if (win.get_monitor() !== primaryIndex)
+                continue;
+
+            const wr = win.get_frame_rect();
+            if (wr.width <= 0 || wr.height <= 0)
+                continue;
+
+            const intersects =
+                wr.x < ix2 &&
+                wr.x + wr.width > ix1 &&
+                wr.y < iy2 &&
+                wr.y + wr.height > iy1;
+
+            if (intersects)
+                return true;
+        }
+
+        return false;
+    }
+
+    _evaluateIsland(entry, monitor) {
+        if (!entry.enabled || !entry.actor)
+            return;
+
+        const inOverview = Main.overview.visible;
+        const inFullscreen = Boolean(monitor?.inFullscreen) && !inOverview;
+        const hideInFullscreen = this._settings.get_boolean('hide-in-fullscreen');
+        const revealInFullscreen = this._settings.get_boolean('reveal-in-fullscreen');
+        const intellihide = this._settings.get_boolean('intellihide');
+        const menuOpen = Boolean(entry.hasOpenMenu?.());
+
+        const hiddenByFullscreen = inFullscreen && hideInFullscreen;
+        const hiddenByCollision = !inOverview && !hiddenByFullscreen &&
+            intellihide && this._isIslandColliding(entry, monitor);
+        const shouldHideBase = hiddenByFullscreen || hiddenByCollision;
+        const canReveal = !hiddenByFullscreen || revealInFullscreen;
+
+        if (!shouldHideBase || menuOpen) {
+            this._cancelRevealTimer(entry);
+            this._cancelHideDelay(entry);
+            if (!shouldHideBase)
+                entry.revealed = false;
+            this._setIslandHidden(entry, false);
+            entry.trigger.hide();
+            return;
+        }
+
+        if (entry.revealed && canReveal) {
+            this._setIslandHidden(entry, false);
+            entry.trigger.hide();
+            this._ensurePointerWatch();
+        } else {
+            entry.revealed = false;
+            this._setIslandHidden(entry, true);
+            if (canReveal) {
+                this._positionTrigger(entry);
+                entry.trigger.show();
+            } else {
+                entry.trigger.hide();
+            }
+        }
+    }
+
+    _setIslandHidden(entry, hide) {
+        const actor = entry.actor;
+        if (!actor)
+            return;
+
+        if (entry.hidden === hide)
+            return;
+
+        entry.hidden = hide;
+        actor.remove_all_transitions();
+
+        const bottomMargin = this._settings.get_int('bottom-margin');
+        const islandHeight = entry.rect.height > 0
+            ? entry.rect.height
+            : this._settings.get_int('island-height');
+        const slideDist = Math.round(islandHeight + bottomMargin + 16);
+
+        if (hide) {
+            actor.reactive = false;
+            actor.ease({
+                translation_y: slideDist,
+                opacity: 0,
+                duration: ANIMATION_DURATION,
+                mode: Clutter.AnimationMode.EASE_IN_QUAD,
+                onComplete: () => {
+                    if (entry.hidden && entry.actor)
+                        entry.actor.hide();
+                },
+            });
+        } else {
+            actor.show();
+            actor.reactive = true;
+            if (actor.opacity === 0 && actor.translation_y === 0)
+                actor.translation_y = slideDist;
+
+            actor.ease({
+                translation_y: 0,
+                opacity: 255,
+                duration: ANIMATION_DURATION,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            });
+        }
+    }
+
+    _onTriggerEnter(entry) {
+        if (!entry.enabled || !entry.hidden)
+            return;
+
+        const monitor = Main.layoutManager.primaryMonitor;
+        const inFullscreen = Boolean(monitor?.inFullscreen) && !Main.overview.visible;
+
+        if (inFullscreen && !this._settings.get_boolean('reveal-in-fullscreen'))
+            return;
+
+        this._cancelRevealTimer(entry);
+
+        const revealNow = () => {
+            entry.revealTimerId = 0;
+            entry.revealed = true;
+            this._evaluateIsland(entry, Main.layoutManager.primaryMonitor);
+            this._ensurePointerWatch();
+        };
+
+        if (inFullscreen) {
+            entry.revealTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, FULLSCREEN_DWELL_MS, () => {
+                revealNow();
+                return GLib.SOURCE_REMOVE;
+            });
+        } else {
+            revealNow();
+        }
+    }
+
+    _cancelRevealTimer(entry) {
+        if (entry.revealTimerId) {
+            GLib.source_remove(entry.revealTimerId);
+            entry.revealTimerId = 0;
+        }
+    }
+
+    _cancelHideDelay(entry) {
+        if (entry.hideDelayId) {
+            GLib.source_remove(entry.hideDelayId);
+            entry.hideDelayId = 0;
+        }
+    }
+
+    _isPointerInIslandZone(entry, monitor, px, py) {
+        if (!monitor)
+            return false;
+
+        const x1 = entry.rect.x - HOVER_PAD;
+        const x2 = entry.rect.x + entry.rect.width + HOVER_PAD;
+        const y1 = entry.rect.y - HOVER_PAD;
+        const y2 = monitor.y + monitor.height;
+
+        return px >= x1 && px <= x2 && py >= y1 && py <= y2;
+    }
+
+    _ensurePointerWatch() {
+        if (this._pointerWatchId)
+            return;
+
+        this._pointerWatchId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, POINTER_POLL_MS, () => {
+            const monitor = Main.layoutManager.primaryMonitor;
+            const [px, py] = global.get_pointer();
+            let anyRevealed = false;
+
+            for (const entry of this._islands.values()) {
+                if (!entry.revealed)
+                    continue;
+
+                anyRevealed = true;
+                const menuOpen = Boolean(entry.hasOpenMenu?.());
+                const inZone = this._isPointerInIslandZone(entry, monitor, px, py);
+
+                if (inZone || menuOpen) {
+                    this._cancelHideDelay(entry);
+                } else if (!entry.hideDelayId) {
+                    entry.hideDelayId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, HIDE_GRACE_MS, () => {
+                        entry.hideDelayId = 0;
+                        entry.revealed = false;
+                        this._evaluateIsland(entry, Main.layoutManager.primaryMonitor);
+                        return GLib.SOURCE_REMOVE;
+                    });
+                }
+            }
+
+            if (!anyRevealed) {
+                this._pointerWatchId = 0;
+                return GLib.SOURCE_REMOVE;
+            }
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+}

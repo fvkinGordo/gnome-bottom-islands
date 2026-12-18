@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.bottom-islands" path="/org/gnome/shell/extensions/bottom-islands/">
+    <key name="hide-top-bar" type="b">
+      <default>true</default>
+      <summary>Ocultar barra superior</summary>
+      <description>Oculta el panel superior original de GNOME para liberar espacio arriba.</description>
+    </key>
+    <key name="hide-overview-dash" type="b">
+      <default>true</default>
+      <summary>Ocultar el dock nativo en Vista general</summary>
+      <description>Evita que aparezcan dos docks duplicados al abrir Actividades o el cajón de apps.</description>
+    </key>
+    <key name="show-left-island" type="b">
+      <default>true</default>
+      <summary>Mostrar isla izquierda (escritorios)</summary>
+      <description>Muestra el mini-dock izquierdo con el indicador de escritorios/Actividades.</description>
+    </key>
+    <key name="show-center-island" type="b">
+      <default>true</default>
+      <summary>Mostrar isla central (apps)</summary>
+      <description>Muestra el dock central integrado de aplicaciones con el mismo estilo y anti-superposición.</description>
+    </key>
+    <key name="show-right-island" type="b">
+      <default>true</default>
+      <summary>Mostrar isla derecha (hora y centro de control)</summary>
+      <description>Muestra el mini-dock derecho con la hora/notificaciones y el centro de control.</description>
+    </key>
+    <key name="show-apps-button" type="b">
+      <default>true</default>
+      <summary>Mostrar botón de todas las apps</summary>
+      <description>Agrega el botón de cuadrícula de aplicaciones dentro de la isla central.</description>
+    </key>
+    <key name="show-running-unpinned" type="b">
+      <default>true</default>
+      <summary>Mostrar apps abiertas no fijadas</summary>
+      <description>Incluye en el dock central las apps abiertas aunque no estén en favoritos.</description>
+    </key>
+    <key name="click-minimize" type="b">
+      <default>true</default>
+      <summary>Minimizar al hacer clic en app activa</summary>
+      <description>Al estilo Ubuntu: si hacés clic en la app que ya está en foco, la minimiza (o alterna ventanas si tiene varias).</description>
+    </key>
+    <key name="dock-magnification" type="b">
+      <default>true</default>
+      <summary>Efecto lupa en los íconos (estilo macOS)</summary>
+      <description>Amplía suavemente el ícono bajo el cursor y sus vecinos en el dock central.</description>
+    </key>
+    <key name="swap-right-order" type="b">
+      <default>false</default>
+      <summary>Invertir orden en la isla derecha</summary>
+      <description>Si está desactivado muestra Hora y luego Centro de control; si está activado invierte el orden.</description>
+    </key>
+    <key name="bottom-margin" type="i">
+      <range min="0" max="120"/>
+      <default>10</default>
+      <summary>Margen inferior (px)</summary>
+      <description>Separación desde el borde inferior de la pantalla.</description>
+    </key>
+    <key name="side-margin" type="i">
+      <range min="0" max="600"/>
+      <default>12</default>
+      <summary>Margen lateral (px)</summary>
+      <description>Separación desde los bordes izquierdo y derecho de la pantalla.</description>
+    </key>
+    <key name="island-gap" type="i">
+      <range min="4" max="80"/>
+      <default>12</default>
+      <summary>Separación mínima entre islas (px)</summary>
+      <description>Espacio mínimo garantizado entre el dock central y las islas laterales para que nunca se tapen.</description>
+    </key>
+    <key name="island-height" type="i">
+      <range min="36" max="88"/>
+      <default>54</default>
+      <summary>Altura unificada de las 3 islas (px)</summary>
+      <description>Altura exacta compartida por los 3 docks inferiores.</description>
+    </key>
+    <key name="icon-size" type="i">
+      <range min="20" max="64"/>
+      <default>34</default>
+      <summary>Tamaño máximo de íconos (px)</summary>
+      <description>Tamaño deseado de los íconos de apps. Se ajusta automáticamente si abrís muchas apps para evitar solapamientos.</description>
+    </key>
+    <key name="border-radius" type="i">
+      <range min="0" max="48"/>
+      <default>26</default>
+      <summary>Radio de bordes (px)</summary>
+      <description>Curvatura de las esquinas de las 3 islas.</description>
+    </key>
+    <key name="background-opacity" type="i">
+      <range min="0" max="100"/>
+      <default>82</default>
+      <summary>Opacidad del fondo clásico (%)</summary>
+      <description>Nivel de transparencia cuando el modo Liquid Glass está desactivado.</description>
+    </key>
+    <key name="show-border" type="b">
+      <default>true</default>
+      <summary>Mostrar borde sutil</summary>
+      <description>Agrega un borde suave alrededor de las 3 islas para mejorar el contraste.</description>
+    </key>
+    <key name="hide-in-fullscreen" type="b">
+      <default>true</default>
+      <summary>Ocultar en pantalla completa</summary>
+      <description>Oculta automáticamente las 3 islas cuando hay una ventana en pantalla completa.</description>
+    </key>
+    <key name="intellihide" type="b">
+      <default>true</default>
+      <summary>Colisión individual con ventanas (Intellihide)</summary>
+      <description>Oculta cada isla de forma independiente cuando una ventana se superpone con ella y la revela al acercar el mouse a su borde inferior.</description>
+    </key>
+    <key name="reveal-in-fullscreen" type="b">
+      <default>true</default>
+      <summary>Revelar islas con el mouse en pantalla completa</summary>
+      <description>Permite mostrar cada isla individualmente en pantalla completa al mover el mouse a su zona del borde inferior.</description>
+    </key>
+    <key name="liquid-glass" type="b">
+      <default>true</default>
+      <summary>Modo Full Liquid Glass (estilo macOS)</summary>
+      <description>Activa el shader GPU de vidrio líquido con desenfoque en vivo, refracción óptica en bordes, dispersión cromática y reflejo especular que sigue al cursor.</description>
+    </key>
+    <key name="liquid-glass-style" type="s">
+      <choices>
+        <choice value="clear"/>
+        <choice value="dark"/>
+        <choice value="frost"/>
+      </choices>
+      <default>'clear'</default>
+      <summary>Acabado del vidrio Liquid Glass</summary>
+      <description>Estilo óptico del cristal: clear (cristal puro Tahoe), dark (ahumado oscuro) o frost (esmerilado claro).</description>
+    </key>
+    <key name="glass-blur-radius" type="i">
+      <range min="0" max="48"/>
+      <default>18</default>
+      <summary>Intensidad de desenfoque Liquid Glass</summary>
+      <description>Radio de desenfoque GPU aplicado al cristal de las 3 islas.</description>
+    </key>
+    <key name="glass-refraction" type="i">
+      <range min="0" max="100"/>
+      <default>70</default>
+      <summary>Refracción óptica y dispersión RGB (%)</summary>
+      <description>Curvatura de lente y aberración cromática prismática en los bordes de cada isla.</description>
+    </key>
+    <key name="glass-specular" type="i">
+      <range min="0" max="100"/>
+      <default>80</default>
+      <summary>Brillo Fresnel y reflejo del cursor (%)</summary>
+      <description>Intensidad del bisel especular superior y del destello dinámico que sigue al puntero.</description>
+    </key>
+    <key name="liquid-glass-popups" type="b">
+      <default>true</default>
+      <summary>Estilo Liquid Glass en menús emergentes</summary>
+      <description>Aplica estética translúcida de vidrio líquido al calendario, centro de control y menú de apps.</description>
+    </key>
+  </schema>
+</schemalist>

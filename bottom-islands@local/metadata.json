@@ -1,0 +1,13 @@
+{
+  "uuid": "bottom-islands@local",
+  "name": "Bottom Islands",
+  "description": "3 docks inferiores unificados con modo Full Liquid Glass (estilo macOS), colisión individual por ventana, efecto lupa y anti-superposición.",
+  "shell-version": [
+    "48",
+    "49",
+    "50",
+    "51"
+  ],
+  "settings-schema": "org.gnome.shell.extensions.bottom-islands",
+  "version": 3
+}
