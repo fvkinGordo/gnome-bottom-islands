@@ -8,17 +8,12 @@ Extensión personalizada para **GNOME Shell (48–51+)** que oculta la barra sup
 
 ## Características
 
-* **3 islas unificadas**:
+* **3 islas unificadas** (misma altura, opacidad, bordes redondeados y separación):
   * **Izquierda**: indicador nativo de escritorios virtuales / Actividades.
-  * **Centro**: dock integrado de aplicaciones con favoritos, apps abiertas no fijadas, botón de aplicaciones (`⊞`), menú nativo de GNOME (clic derecho hacia arriba), minimizar/alternar ventanas al hacer clic, tooltips y **protección anti-superposición** (auto-escalado + scroll horizontal).
+  * **Centro**: dock integrado de aplicaciones con favoritos, apps abiertas no fijadas, botón de aplicaciones (`⊞`), menú nativo de GNOME (clic derecho hacia arriba), minimizar/alternar ventanas al hacer clic, efecto lupa suave, tooltips y **protección anti-superposición** (auto-escalado + scroll horizontal).
   * **Derecha**: hora/notificaciones y centro de control con menús desplegándose hacia arriba.
-* **Full Liquid Glass (estilo macOS Tahoe)** en GPU (`Shell.BlurEffect` + `Clutter.ShaderEffect` GLSL):
-  * Desenfoque en vivo del fondo detrás de cada isla con recorte SDF redondeado.
-  * Refracción óptica de lente en los bordes curvos + dispersión cromática RGB.
-  * Bisel especular Fresnel + reflejo dinámico que sigue al cursor.
-  * 3 acabados (*Cristal puro*, *Vidrio ahumado oscuro*, *Vidrio esmerilado claro*) y estilo Liquid Glass opcional para menús emergentes.
-* **Efecto lupa (magnification)** suave estilo macOS al pasar el mouse sobre los íconos del dock central.
-* **Colisión individual con ventanas (Intellihide)** y **revelado individual al acercar el mouse al borde inferior** (incluyendo en pantalla completa).
+* **Colisión individual con ventanas (Intellihide)**: cada isla se oculta de forma independiente cuando una ventana la toca y reaparece al llevar el mouse a su zona del borde inferior.
+* **Pantalla completa con revelado individual**: se ocultan en pantalla completa y podés revelar individualmente cualquiera de las 3 islas moviendo el mouse a su borde inferior (desactiva temporalmente el unredirect y eleva la isla sobre la ventana fullscreen).
 * **Animaciones coherentes**: al minimizar/restaurar, cada ventana se anima hacia/desde su propio ícono en el dock central.
 * **Preferencias en vivo** desde **Extension Manager** (`prefs.js` con GTK4 / Libadwaita).
 

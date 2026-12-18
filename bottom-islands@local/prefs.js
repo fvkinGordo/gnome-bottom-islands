@@ -4,12 +4,6 @@ import Gtk from 'gi://Gtk';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-const GLASS_STYLES = [
-    {id: 'clear', label: 'Cristal puro (macOS Tahoe)'},
-    {id: 'dark', label: 'Vidrio ahumado oscuro'},
-    {id: 'frost', label: 'Vidrio esmerilado claro'},
-];
-
 export default class BottomIslandsPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
@@ -19,41 +13,6 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
             icon_name: 'preferences-desktop-display-symbolic',
         });
         window.add(page);
-
-        // --- Full Liquid Glass (macOS style) ---
-        const glassGroup = new Adw.PreferencesGroup({
-            title: 'Full Liquid Glass (estilo macOS)',
-            description: 'Vidrio líquido en GPU con blur en vivo, refracción en bordes, dispersión RGB y brillo dinámico que sigue al cursor.',
-        });
-        page.add(glassGroup);
-
-        this._addSwitchRow(glassGroup, settings, 'liquid-glass',
-            'Activar Full Liquid Glass',
-            'Reemplaza el fondo plano por vidrio óptico real en las 3 islas.');
-
-        this._addComboRow(glassGroup, settings, 'liquid-glass-style',
-            'Acabado del vidrio',
-            'Elegí el tinte y contraste del cristal.',
-            GLASS_STYLES);
-
-        this._addSpinRow(glassGroup, settings, 'glass-blur-radius',
-            'Intensidad de desenfoque (px)',
-            'Radio de blur del vidrio en tiempo real.',
-            0, 48, 2);
-
-        this._addSpinRow(glassGroup, settings, 'glass-refraction',
-            'Refracción y dispersión RGB (%)',
-            'Efecto lente y borde prismático curvo del cristal.',
-            0, 100, 5);
-
-        this._addSpinRow(glassGroup, settings, 'glass-specular',
-            'Brillo Fresnel y luz del cursor (%)',
-            'Bisel luminoso superior y destello especular interactivo al mover el mouse.',
-            0, 100, 5);
-
-        this._addSwitchRow(glassGroup, settings, 'liquid-glass-popups',
-            'Liquid Glass en menús emergentes',
-            'Aplica transparencia y bordes de cristal al calendario, centro de control y menú de apps.');
 
         // --- General / Islands ---
         const generalGroup = new Adw.PreferencesGroup({
@@ -93,12 +52,12 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
         // --- Center Apps Dock ---
         const dockGroup = new Adw.PreferencesGroup({
             title: 'Dock central de aplicaciones',
-            description: 'Comportamiento al estilo macOS / Ubuntu con escalado automático si hay muchas apps.',
+            description: 'Comportamiento al estilo Ubuntu con escalado automático si hay muchas apps.',
         });
         page.add(dockGroup);
 
         this._addSwitchRow(dockGroup, settings, 'dock-magnification',
-            'Efecto lupa al pasar el mouse (estilo macOS)',
+            'Efecto lupa al pasar el mouse',
             'Agranda suavemente el ícono bajo el cursor y sus vecinos.');
 
         this._addSpinRow(dockGroup, settings, 'icon-size',
@@ -129,7 +88,7 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
         // --- Position & Size ---
         const positionGroup = new Adw.PreferencesGroup({
             title: 'Posición y dimensiones unificadas',
-            description: 'Las 3 islas comparten exactamente la misma altura y forma.',
+            description: 'Las 3 islas comparten exactamente la misma altura y estilo.',
         });
         page.add(positionGroup);
 
@@ -153,25 +112,25 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
             'Espacio garantizado entre el dock central y las islas izquierda/derecha.',
             4, 80, 2);
 
-        this._addSpinRow(positionGroup, settings, 'border-radius',
+        // --- Appearance ---
+        const styleGroup = new Adw.PreferencesGroup({
+            title: 'Apariencia compartida',
+        });
+        page.add(styleGroup);
+
+        this._addSpinRow(styleGroup, settings, 'border-radius',
             'Radio de bordes (px)',
             'Curvatura de las esquinas en las 3 islas.',
             0, 48, 1);
 
-        // --- Classic Fallback Appearance ---
-        const styleGroup = new Adw.PreferencesGroup({
-            title: 'Apariencia modo clásico (si Liquid Glass está apagado)',
-        });
-        page.add(styleGroup);
-
         this._addSpinRow(styleGroup, settings, 'background-opacity',
             'Opacidad del fondo (%)',
-            'Transparencia compartida en modo clásico.',
+            'Transparencia idéntica para las 3 islas.',
             0, 100, 2);
 
         this._addSwitchRow(styleGroup, settings, 'show-border',
             'Mostrar borde sutil',
-            'Línea suave alrededor de las 3 islas en modo clásico.');
+            'Línea suave alrededor de las 3 islas para resaltar sobre cualquier fondo.');
     }
 
     _addSwitchRow(group, settings, key, title, subtitle) {
@@ -192,34 +151,6 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
             }),
         });
         settings.bind(key, row, 'value', Gio.SettingsBindFlags.DEFAULT);
-        group.add(row);
-    }
-
-    _addComboRow(group, settings, key, title, subtitle, items) {
-        const model = Gtk.StringList.new(items.map(i => i.label));
-        const row = new Adw.ComboRow({
-            title,
-            subtitle,
-            model,
-        });
-
-        const current = settings.get_string(key);
-        const currentIdx = Math.max(0, items.findIndex(i => i.id === current));
-        row.selected = currentIdx;
-
-        row.connect('notify::selected', () => {
-            const chosen = items[row.selected];
-            if (chosen && settings.get_string(key) !== chosen.id)
-                settings.set_string(key, chosen.id);
-        });
-
-        settings.connect(`changed::${key}`, () => {
-            const val = settings.get_string(key);
-            const idx = items.findIndex(i => i.id === val);
-            if (idx >= 0 && row.selected !== idx)
-                row.selected = idx;
-        });
-
         group.add(row);
     }
 }

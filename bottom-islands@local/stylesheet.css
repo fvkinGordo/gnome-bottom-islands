@@ -1,19 +1,12 @@
-/* Bottom Islands - Unified 3-dock layout with Full Liquid Glass (macOS style) */
-
-.bottom-island-root {
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.34);
-}
+/* Bottom Islands - Unified 3-dock bottom layout for GNOME Shell */
 
 .bottom-island {
     padding: 4px 8px;
     spacing: 2px;
     font-weight: bold;
     color: #ffffff;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.36);
     transition-duration: 180ms;
-}
-
-.bottom-island.liquid-glass-active {
-    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.38);
 }
 
 .bottom-island-left {
@@ -32,23 +25,8 @@
 
 .bottom-island-separator {
     width: 1px;
-    background-color: rgba(255, 255, 255, 0.24);
-    margin: 9px 4px;
-}
-
-/* Liquid Glass Popups (Calendar, Control Center, App Menus) */
-.bottom-islands-glass-popup .popup-menu-content {
-    background-color: rgba(28, 30, 36, 0.72);
-    border: 1px solid rgba(255, 255, 255, 0.24);
-    border-radius: 22px;
-    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45),
-                inset 0 1px 0 rgba(255, 255, 255, 0.28);
-}
-
-.bottom-islands-glass-popup .popup-menu-item:hover,
-.bottom-islands-glass-popup .popup-menu-item:focus {
     background-color: rgba(255, 255, 255, 0.16);
-    border-radius: 12px;
+    margin: 9px 4px;
 }
 
 /* Center Apps Dock */
@@ -74,20 +52,20 @@
 
 .bottom-dock-app-button:hover,
 .bottom-dock-app-button:focus {
-    background-color: rgba(255, 255, 255, 0.18);
+    background-color: rgba(255, 255, 255, 0.16);
 }
 
 .bottom-dock-app-button:active,
 .bottom-dock-app-button:checked {
-    background-color: rgba(255, 255, 255, 0.28);
+    background-color: rgba(255, 255, 255, 0.26);
 }
 
 .bottom-dock-app-button.focused {
-    background-color: rgba(255, 255, 255, 0.13);
+    background-color: rgba(255, 255, 255, 0.11);
 }
 
 .bottom-dock-app-button.focused:hover {
-    background-color: rgba(255, 255, 255, 0.22);
+    background-color: rgba(255, 255, 255, 0.20);
 }
 
 .bottom-dock-app-content {
@@ -103,7 +81,7 @@
     width: 4px;
     height: 4px;
     border-radius: 999px;
-    background-color: rgba(255, 255, 255, 0.72);
+    background-color: rgba(255, 255, 255, 0.65);
     transition-duration: 150ms;
 }
 
@@ -112,7 +90,6 @@
     height: 4px;
     border-radius: 999px;
     background-color: #ffffff;
-    box-shadow: 0 0 6px rgba(255, 255, 255, 0.55);
 }
 
 .bottom-dock-dot-placeholder {
@@ -126,17 +103,14 @@
 }
 
 .bottom-dock-show-apps-icon {
-    color: rgba(255, 255, 255, 0.94);
+    color: rgba(255, 255, 255, 0.92);
 }
 
 .bottom-dock-tooltip {
-    padding: 5px 12px;
+    padding: 5px 10px;
     border-radius: 999px;
     font-size: 0.9em;
     font-weight: bold;
-    background-color: rgba(24, 26, 32, 0.78);
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
 }
 
 /* Replicate native GNOME Shell #panel .panel-button styles inside side islands */
@@ -154,17 +128,17 @@
 
 .bottom-island .panel-button:focus,
 .bottom-island .panel-button:hover {
-    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.19);
+    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.17);
 }
 
 .bottom-island .panel-button:active,
 .bottom-island .panel-button:checked {
-    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.30);
+    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.28);
 }
 
 .bottom-island .panel-button:active:hover,
 .bottom-island .panel-button:checked:hover {
-    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.34);
+    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.32);
 }
 
 /* Activities / Workspace indicator dots */
@@ -196,17 +170,17 @@
 
 .bottom-island .panel-button.clock-display:focus .clock,
 .bottom-island .panel-button.clock-display:hover .clock {
-    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.19);
+    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.17);
 }
 
 .bottom-island .panel-button.clock-display:active .clock,
 .bottom-island .panel-button.clock-display:checked .clock {
-    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.30);
+    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.28);
 }
 
 .bottom-island .panel-button.clock-display:active .clock:hover,
 .bottom-island .panel-button.clock-display:checked .clock:hover {
-    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.34);
+    box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.32);
 }
 
 .bottom-island .panel-button.clock-display .messages-indicator {

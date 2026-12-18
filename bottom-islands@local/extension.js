@@ -6,8 +6,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {CenterAppDock} from './appDock.js';
-import {IslandVisibilityController} from './islandVisibility.js';
-import {GlassIslandSurface} from './liquidGlass.js';
+import {IslandVisibilityController, raiseAboveWindows} from './islandVisibility.js';
 
 export default class BottomIslandsExtension extends Extension {
     enable() {
@@ -16,8 +15,6 @@ export default class BottomIslandsExtension extends Extension {
         this._lastSizes = new Map();
         this._positionIdleId = 0;
 
-        this._leftSurface = null;
-        this._rightSurface = null;
         this._leftIsland = null;
         this._rightIsland = null;
         this._rightSeparator = null;
@@ -62,7 +59,10 @@ export default class BottomIslandsExtension extends Extension {
             'changed::show-apps-button', () => this._centerDock?.refresh(),
             'changed::show-running-unpinned', () => this._centerDock?.refresh(),
             'changed::icon-size', () => this._centerDock?.refresh(),
-            'changed::dock-magnification', () => this._applyStyles(),
+            'changed::dock-magnification', () => {
+                if (!this._settings.get_boolean('dock-magnification'))
+                    this._centerDock?.resetMagnification();
+            },
             'changed::bottom-margin', () => this._schedulePosition(),
             'changed::side-margin', () => this._schedulePosition(),
             'changed::island-gap', () => this._schedulePosition(),
@@ -74,12 +74,6 @@ export default class BottomIslandsExtension extends Extension {
             'changed::border-radius', () => this._applyStyles(),
             'changed::background-opacity', () => this._applyStyles(),
             'changed::show-border', () => this._applyStyles(),
-            'changed::liquid-glass', () => this._applyStyles(),
-            'changed::liquid-glass-style', () => this._applyStyles(),
-            'changed::glass-blur-radius', () => this._applyStyles(),
-            'changed::glass-refraction', () => this._applyStyles(),
-            'changed::glass-specular', () => this._applyStyles(),
-            'changed::liquid-glass-popups', () => this._applyPopupGlassStyles(),
             'changed::intellihide', () => this._visibilityController?.scheduleEvaluate(),
             'changed::hide-in-fullscreen', () => this._visibilityController?.scheduleEvaluate(),
             'changed::reveal-in-fullscreen', () => this._visibilityController?.scheduleEvaluate(),
@@ -96,11 +90,8 @@ export default class BottomIslandsExtension extends Extension {
         Main.layoutManager.disconnectObject(this);
         this._settings?.disconnectObject(this);
 
-        for (const role of ['dateMenu', 'quickSettings']) {
-            const menu = Main.panel?.statusArea?.[role]?.menu;
-            menu?.disconnectObject(this);
-            menu?.actor?.remove_style_class_name('bottom-islands-glass-popup');
-        }
+        for (const role of ['dateMenu', 'quickSettings'])
+            Main.panel?.statusArea?.[role]?.menu?.disconnectObject(this);
 
         this._visibilityController?.destroy();
         this._visibilityController = null;
@@ -120,19 +111,21 @@ export default class BottomIslandsExtension extends Extension {
     }
 
     _createIslands() {
-        this._leftSurface = new GlassIslandSurface(
-            'bottomIslandLeft',
-            'bottom-island-left',
-            this._settings
-        );
-        this._leftIsland = this._leftSurface.root;
+        this._leftIsland = new St.BoxLayout({
+            name: 'bottomIslandLeft',
+            style_class: 'bottom-island bottom-island-left',
+            reactive: true,
+            track_hover: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
 
-        this._rightSurface = new GlassIslandSurface(
-            'bottomIslandRight',
-            'bottom-island-right',
-            this._settings
-        );
-        this._rightIsland = this._rightSurface.root;
+        this._rightIsland = new St.BoxLayout({
+            name: 'bottomIslandRight',
+            style_class: 'bottom-island bottom-island-right',
+            reactive: true,
+            track_hover: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
 
         this._rightSeparator = new St.Widget({
             style_class: 'bottom-island-separator',
@@ -184,7 +177,11 @@ export default class BottomIslandsExtension extends Extension {
         for (const role of ['dateMenu', 'quickSettings']) {
             const menu = Main.panel?.statusArea?.[role]?.menu;
             menu?.connectObject(
-                'open-state-changed', () => this._visibilityController?.scheduleEvaluate(),
+                'open-state-changed', (_m, isOpen) => {
+                    if (isOpen && menu.actor?.get_parent() === Main.uiGroup)
+                        Main.uiGroup.set_child_above_sibling(menu.actor, null);
+                    this._visibilityController?.scheduleEvaluate();
+                },
                 this
             );
         }
@@ -200,20 +197,16 @@ export default class BottomIslandsExtension extends Extension {
             this._centerDock = null;
         }
 
-        if (this._leftSurface) {
-            this._leftIsland?.disconnectObject(this);
-            this._leftSurface.destroy();
-            this._leftSurface = null;
-            this._leftIsland = null;
+        for (const island of [this._leftIsland, this._rightIsland]) {
+            if (!island)
+                continue;
+            island.disconnectObject(this);
+            if (island.get_parent())
+                Main.layoutManager.removeChrome(island);
+            island.destroy();
         }
-
-        if (this._rightSurface) {
-            this._rightIsland?.disconnectObject(this);
-            this._rightSurface.destroy();
-            this._rightSurface = null;
-            this._rightIsland = null;
-        }
-
+        this._leftIsland = null;
+        this._rightIsland = null;
         this._rightSeparator = null;
     }
 
@@ -223,10 +216,11 @@ export default class BottomIslandsExtension extends Extension {
 
         if (enabled) {
             if (!island.get_parent()) {
-                Main.layoutManager.addChrome(island, {
+                Main.layoutManager.addTopChrome(island, {
                     affectsStruts: false,
                     trackFullscreen: false,
                 });
+                raiseAboveWindows(island);
             }
             if (!this._visibilityController?.isIslandHidden(id))
                 island.show();
@@ -272,7 +266,7 @@ export default class BottomIslandsExtension extends Extension {
 
         // Left island: Activities / Workspace dots
         if (showLeft)
-            this._moveIndicatorToIsland('activities', this._leftSurface.content);
+            this._moveIndicatorToIsland('activities', this._leftIsland);
         else
             this._restoreIndicator('activities');
         this._syncIslandChrome('left', this._leftIsland, showLeft);
@@ -288,9 +282,9 @@ export default class BottomIslandsExtension extends Extension {
             const firstRole = swapRight ? 'quickSettings' : 'dateMenu';
             const secondRole = swapRight ? 'dateMenu' : 'quickSettings';
 
-            this._moveIndicatorToIsland(firstRole, this._rightSurface.content);
-            this._rightSurface.content.add_child(this._rightSeparator);
-            this._moveIndicatorToIsland(secondRole, this._rightSurface.content);
+            this._moveIndicatorToIsland(firstRole, this._rightIsland);
+            this._rightIsland.add_child(this._rightSeparator);
+            this._moveIndicatorToIsland(secondRole, this._rightIsland);
         } else {
             this._restoreIndicator('dateMenu');
             this._restoreIndicator('quickSettings');
@@ -298,9 +292,9 @@ export default class BottomIslandsExtension extends Extension {
         this._syncIslandChrome('right', this._rightIsland, showRight);
     }
 
-    _moveIndicatorToIsland(role, targetBox) {
+    _moveIndicatorToIsland(role, targetIsland) {
         const indicator = Main.panel?.statusArea?.[role];
-        if (!indicator?.container || !targetBox)
+        if (!indicator?.container || !targetIsland)
             return;
 
         const container = indicator.container;
@@ -327,7 +321,7 @@ export default class BottomIslandsExtension extends Extension {
 
         container.y_align = Clutter.ActorAlign.FILL;
         container.y_expand = true;
-        targetBox.add_child(container);
+        targetIsland.add_child(container);
         container.show();
 
         this._setIndicatorArrowSide(indicator, St.Side.BOTTOM);
@@ -392,27 +386,27 @@ export default class BottomIslandsExtension extends Extension {
     }
 
     _applyStyles() {
-        this._leftSurface?.applySettings();
-        this._rightSurface?.applySettings();
-        this._centerDock?.applyGlassSettings();
-        this._applyPopupGlassStyles();
-    }
+        const height = this._settings.get_int('island-height');
+        const radius = this._settings.get_int('border-radius');
+        const opacity = this._settings.get_int('background-opacity') / 100.0;
+        const showBorder = this._settings.get_boolean('show-border');
 
-    _applyPopupGlassStyles() {
-        const glassPopups =
-            this._settings.get_boolean('liquid-glass') &&
-            this._settings.get_boolean('liquid-glass-popups');
+        const borderRule = showBorder
+            ? 'border: 1px solid rgba(255, 255, 255, 0.12);'
+            : 'border: 1px solid transparent;';
 
-        for (const role of ['dateMenu', 'quickSettings']) {
-            const actor = Main.panel?.statusArea?.[role]?.menu?.actor;
-            if (!actor)
-                continue;
-            if (glassPopups)
-                actor.add_style_class_name('bottom-islands-glass-popup');
-            else
-                actor.remove_style_class_name('bottom-islands-glass-popup');
+        const inlineStyle = [
+            `height: ${height}px;`,
+            `min-height: ${height}px;`,
+            `border-radius: ${radius}px;`,
+            `background-color: rgba(36, 36, 38, ${opacity.toFixed(2)});`,
+            borderRule,
+        ].join(' ');
+
+        for (const island of [this._leftIsland, this._centerDock?.actor, this._rightIsland]) {
+            if (island)
+                island.set_style(inlineStyle);
         }
-        this._centerDock?.applyGlassSettings();
     }
 
     _schedulePosition() {
@@ -475,7 +469,6 @@ export default class BottomIslandsExtension extends Extension {
             const x = monitor.x + sideMargin;
             const y = monitor.y + monitor.height - h - bottomMargin;
             this._setPosIfChanged(this._leftIsland, x, y);
-            this._leftSurface.updateBackgroundOffset(x, y);
             this._visibilityController?.updateIslandRect('left', x, y, w, h);
             leftRightEdge = x + w + gap;
         }
@@ -485,7 +478,6 @@ export default class BottomIslandsExtension extends Extension {
             const x = monitor.x + monitor.width - w - sideMargin;
             const y = monitor.y + monitor.height - h - bottomMargin;
             this._setPosIfChanged(this._rightIsland, x, y);
-            this._rightSurface.updateBackgroundOffset(x, y);
             this._visibilityController?.updateIslandRect('right', x, y, w, h);
             rightLeftEdge = x - gap;
         }
@@ -502,7 +494,6 @@ export default class BottomIslandsExtension extends Extension {
             const y = monitor.y + monitor.height - h - bottomMargin;
 
             this._setPosIfChanged(centerActor, clampedX, y);
-            this._centerDock.updateBackgroundOffset(clampedX, y);
             this._centerDock.setRestRect(clampedX, y, w, h);
             this._visibilityController?.updateIslandRect('center', clampedX, y, w, h);
         }

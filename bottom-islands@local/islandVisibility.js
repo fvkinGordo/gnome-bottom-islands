@@ -6,12 +6,14 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const ANIMATION_DURATION = 180;
-const TRIGGER_HEIGHT = 4;
-const TRIGGER_XPAD = 8;
-const HOVER_PAD = 10;
-const HIDE_GRACE_MS = 280;
-const FULLSCREEN_DWELL_MS = 80;
-const POINTER_POLL_MS = 120;
+const TRIGGER_HEIGHT = 6;
+const TRIGGER_XPAD = 12;
+const EDGE_CAPTURE_THRESHOLD = 4;
+const FULLSCREEN_DWELL_MS = 55;
+const FULLSCREEN_DWELL_TOLERANCE = 16;
+const HOVER_PAD = 12;
+const HIDE_GRACE_MS = 300;
+const POINTER_POLL_MS = 110;
 
 const COLLIDING_WINDOW_TYPES = new Set([
     Meta.WindowType.NORMAL,
@@ -20,13 +22,24 @@ const COLLIDING_WINDOW_TYPES = new Set([
     Meta.WindowType.UTILITY,
 ]);
 
+export function raiseAboveWindows(actor) {
+    if (!actor || actor.get_parent() !== Main.uiGroup)
+        return;
+
+    if (Main.uiGroup.contains(global.top_window_group))
+        Main.uiGroup.set_child_above_sibling(actor, global.top_window_group);
+}
+
 export class IslandVisibilityController {
     constructor(settings) {
         this._settings = settings;
         this._islands = new Map();
         this._trackedWindows = new Set();
         this._evalIdleId = 0;
+        this._fullscreenFollowupId = 0;
         this._pointerWatchId = 0;
+        this._stageCaptureId = 0;
+        this._unredirectDisabled = false;
 
         this._connectGlobalSignals();
         this._trackExistingWindows();
@@ -40,10 +53,11 @@ export class IslandVisibilityController {
             style: 'background-color: transparent;',
         });
 
-        Main.layoutManager.addChrome(trigger, {
+        Main.layoutManager.addTopChrome(trigger, {
             affectsStruts: false,
             trackFullscreen: false,
         });
+        raiseAboveWindows(trigger);
 
         const entry = {
             id,
@@ -60,11 +74,7 @@ export class IslandVisibilityController {
 
         trigger.connectObject(
             'enter-event', () => {
-                this._onTriggerEnter(entry);
-                return Clutter.EVENT_PROPAGATE;
-            },
-            'leave-event', () => {
-                this._cancelRevealTimer(entry);
+                this._triggerReveal(entry);
                 return Clutter.EVENT_PROPAGATE;
             },
             this
@@ -138,6 +148,9 @@ export class IslandVisibilityController {
         const monitor = Main.layoutManager.primaryMonitor;
         for (const entry of this._islands.values())
             this._evaluateIsland(entry, monitor);
+
+        this._syncStageEdgeCapture();
+        this._syncFullscreenUnredirect(monitor);
     }
 
     destroy() {
@@ -145,10 +158,16 @@ export class IslandVisibilityController {
             GLib.source_remove(this._evalIdleId);
             this._evalIdleId = 0;
         }
+        if (this._fullscreenFollowupId) {
+            GLib.source_remove(this._fullscreenFollowupId);
+            this._fullscreenFollowupId = 0;
+        }
         if (this._pointerWatchId) {
             GLib.source_remove(this._pointerWatchId);
             this._pointerWatchId = 0;
         }
+        this._disconnectStageEdgeCapture();
+        this._setUnredirectDisabled(false);
 
         global.display.disconnectObject(this);
         global.workspace_manager.disconnectObject(this);
@@ -188,7 +207,16 @@ export class IslandVisibilityController {
                 this.scheduleEvaluate();
             },
             'notify::focus-window', () => this.scheduleEvaluate(),
-            'in-fullscreen-changed', () => this.scheduleEvaluate(),
+            'in-fullscreen-changed', () => {
+                this.scheduleEvaluate();
+                if (this._fullscreenFollowupId)
+                    GLib.source_remove(this._fullscreenFollowupId);
+                this._fullscreenFollowupId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 140, () => {
+                    this._fullscreenFollowupId = 0;
+                    this.evaluateAll();
+                    return GLib.SOURCE_REMOVE;
+                });
+            },
             'restacked', () => this.scheduleEvaluate(),
             'grab-op-end', () => this.scheduleEvaluate(),
             this
@@ -253,9 +281,12 @@ export class IslandVisibilityController {
         const maxX = monitor.x + monitor.width;
         const x1 = Math.max(minX, entry.rect.x - TRIGGER_XPAD);
         const x2 = Math.min(maxX, entry.rect.x + entry.rect.width + TRIGGER_XPAD);
-        const width = Math.max(24, x2 - x1);
+        const width = Math.max(32, x2 - x1);
 
-        entry.trigger.set_position(Math.round(x1), Math.round(monitor.y + monitor.height - TRIGGER_HEIGHT));
+        entry.trigger.set_position(
+            Math.round(x1),
+            Math.round(monitor.y + monitor.height - TRIGGER_HEIGHT)
+        );
         entry.trigger.set_size(Math.round(width), TRIGGER_HEIGHT);
     }
 
@@ -271,7 +302,7 @@ export class IslandVisibilityController {
         const ix1 = entry.rect.x;
         const iy1 = entry.rect.y;
         const ix2 = ix1 + entry.rect.width;
-        const iy2 = monitor.y + monitor.height; // include bottom margin under the island
+        const iy2 = monitor.y + monitor.height;
 
         for (const win of ws.list_windows()) {
             if (win.minimized || win.is_skip_taskbar() || !win.showing_on_its_workspace())
@@ -334,6 +365,7 @@ export class IslandVisibilityController {
             this._setIslandHidden(entry, true);
             if (canReveal) {
                 this._positionTrigger(entry);
+                raiseAboveWindows(entry.trigger);
                 entry.trigger.show();
             } else {
                 entry.trigger.hide();
@@ -346,17 +378,27 @@ export class IslandVisibilityController {
         if (!actor)
             return;
 
-        if (entry.hidden === hide)
-            return;
-
-        entry.hidden = hide;
-        actor.remove_all_transitions();
-
         const bottomMargin = this._settings.get_int('bottom-margin');
         const islandHeight = entry.rect.height > 0
             ? entry.rect.height
             : this._settings.get_int('island-height');
         const slideDist = Math.round(islandHeight + bottomMargin + 16);
+
+        if (entry.hidden === hide) {
+            // Self-heal if an actor was ever left invisible/transparent while logically shown
+            if (!hide && (!actor.visible || actor.opacity < 255 || Math.abs(actor.translation_y) > 0.5)) {
+                actor.remove_all_transitions();
+                raiseAboveWindows(actor);
+                actor.show();
+                actor.reactive = true;
+                actor.translation_y = 0;
+                actor.opacity = 255;
+            }
+            return;
+        }
+
+        entry.hidden = hide;
+        actor.remove_all_transitions();
 
         if (hide) {
             actor.reactive = false;
@@ -365,15 +407,18 @@ export class IslandVisibilityController {
                 opacity: 0,
                 duration: ANIMATION_DURATION,
                 mode: Clutter.AnimationMode.EASE_IN_QUAD,
-                onComplete: () => {
-                    if (entry.hidden && entry.actor)
+                onStopped: () => {
+                    if (entry.hidden && entry.actor) {
+                        entry.actor.opacity = 0;
                         entry.actor.hide();
+                    }
                 },
             });
         } else {
+            raiseAboveWindows(actor);
             actor.show();
             actor.reactive = true;
-            if (actor.opacity === 0 && actor.translation_y === 0)
+            if (actor.opacity === 0 && Math.abs(actor.translation_y) < 1)
                 actor.translation_y = slideDist;
 
             actor.ease({
@@ -381,36 +426,149 @@ export class IslandVisibilityController {
                 opacity: 255,
                 duration: ANIMATION_DURATION,
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                onStopped: () => {
+                    if (!entry.hidden && entry.actor) {
+                        entry.actor.translation_y = 0;
+                        entry.actor.opacity = 255;
+                        entry.actor.show();
+                        entry.actor.reactive = true;
+                    }
+                },
             });
         }
     }
 
-    _onTriggerEnter(entry) {
-        if (!entry.enabled || !entry.hidden)
+    _triggerReveal(entry) {
+        if (!entry.enabled || !entry.hidden || entry.revealed)
             return;
 
         const monitor = Main.layoutManager.primaryMonitor;
-        const inFullscreen = Boolean(monitor?.inFullscreen) && !Main.overview.visible;
-
-        if (inFullscreen && !this._settings.get_boolean('reveal-in-fullscreen'))
+        if (!monitor)
             return;
 
-        this._cancelRevealTimer(entry);
+        const inFullscreen = Boolean(monitor.inFullscreen) && !Main.overview.visible;
+        if (inFullscreen && !this._settings.get_boolean('reveal-in-fullscreen'))
+            return;
 
         const revealNow = () => {
             entry.revealTimerId = 0;
             entry.revealed = true;
+            this._setUnredirectDisabled(inFullscreen);
             this._evaluateIsland(entry, Main.layoutManager.primaryMonitor);
+            this._syncStageEdgeCapture();
             this._ensurePointerWatch();
         };
 
         if (inFullscreen) {
+            if (entry.revealTimerId)
+                return;
+
             entry.revealTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, FULLSCREEN_DWELL_MS, () => {
-                revealNow();
+                entry.revealTimerId = 0;
+                const mon = Main.layoutManager.primaryMonitor;
+                if (!mon)
+                    return GLib.SOURCE_REMOVE;
+
+                const [px, py] = global.get_pointer();
+                const inColumn = px >= entry.rect.x - TRIGGER_XPAD &&
+                    px <= entry.rect.x + entry.rect.width + TRIGGER_XPAD;
+                const nearBottom = py >= mon.y + mon.height - FULLSCREEN_DWELL_TOLERANCE;
+
+                if (inColumn && nearBottom)
+                    revealNow();
                 return GLib.SOURCE_REMOVE;
             });
         } else {
+            this._cancelRevealTimer(entry);
             revealNow();
+        }
+    }
+
+    _syncStageEdgeCapture() {
+        let anyHiddenRevealable = false;
+        const monitor = Main.layoutManager.primaryMonitor;
+        const inFullscreen = Boolean(monitor?.inFullscreen) && !Main.overview.visible;
+        const canReveal = !inFullscreen || this._settings.get_boolean('reveal-in-fullscreen');
+
+        if (canReveal) {
+            for (const entry of this._islands.values()) {
+                if (entry.enabled && entry.hidden) {
+                    anyHiddenRevealable = true;
+                    break;
+                }
+            }
+        }
+
+        if (anyHiddenRevealable) {
+            if (!this._stageCaptureId) {
+                this._stageCaptureId = global.stage.connect('captured-event', (_stage, event) => {
+                    if (event.type() !== Clutter.EventType.MOTION)
+                        return Clutter.EVENT_PROPAGATE;
+
+                    const mon = Main.layoutManager.primaryMonitor;
+                    if (!mon)
+                        return Clutter.EVENT_PROPAGATE;
+
+                    const [px, py] = event.get_coords();
+                    if (py < mon.y + mon.height - EDGE_CAPTURE_THRESHOLD)
+                        return Clutter.EVENT_PROPAGATE;
+
+                    for (const entry of this._islands.values()) {
+                        if (!entry.enabled || !entry.hidden)
+                            continue;
+                        if (px >= entry.rect.x - TRIGGER_XPAD &&
+                            px <= entry.rect.x + entry.rect.width + TRIGGER_XPAD) {
+                            this._triggerReveal(entry);
+                            break;
+                        }
+                    }
+                    return Clutter.EVENT_PROPAGATE;
+                });
+            }
+        } else {
+            this._disconnectStageEdgeCapture();
+        }
+    }
+
+    _disconnectStageEdgeCapture() {
+        if (this._stageCaptureId) {
+            global.stage.disconnect(this._stageCaptureId);
+            this._stageCaptureId = 0;
+        }
+    }
+
+    _syncFullscreenUnredirect(monitor) {
+        const inFullscreen = Boolean(monitor?.inFullscreen) && !Main.overview.visible;
+        let anyShownOverFullscreen = false;
+
+        if (inFullscreen) {
+            for (const entry of this._islands.values()) {
+                if (entry.enabled && (!entry.hidden || entry.revealed || entry.hasOpenMenu?.())) {
+                    anyShownOverFullscreen = true;
+                    break;
+                }
+            }
+        }
+
+        this._setUnredirectDisabled(anyShownOverFullscreen);
+    }
+
+    _setUnredirectDisabled(disable) {
+        if (this._unredirectDisabled === disable)
+            return;
+
+        if (!global.compositor)
+            return;
+
+        if (disable) {
+            if (typeof global.compositor.disable_unredirect === 'function') {
+                global.compositor.disable_unredirect();
+                this._unredirectDisabled = true;
+            }
+        } else {
+            if (typeof global.compositor.enable_unredirect === 'function')
+                global.compositor.enable_unredirect();
+            this._unredirectDisabled = false;
         }
     }
 
@@ -464,6 +622,8 @@ export class IslandVisibilityController {
                         entry.hideDelayId = 0;
                         entry.revealed = false;
                         this._evaluateIsland(entry, Main.layoutManager.primaryMonitor);
+                        this._syncStageEdgeCapture();
+                        this._syncFullscreenUnredirect(Main.layoutManager.primaryMonitor);
                         return GLib.SOURCE_REMOVE;
                     });
                 }

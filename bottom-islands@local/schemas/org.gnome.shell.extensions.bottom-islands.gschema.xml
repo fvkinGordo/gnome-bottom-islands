@@ -43,7 +43,7 @@
     </key>
     <key name="dock-magnification" type="b">
       <default>true</default>
-      <summary>Efecto lupa en los íconos (estilo macOS)</summary>
+      <summary>Efecto lupa en los íconos</summary>
       <description>Amplía suavemente el ícono bajo el cursor y sus vecinos en el dock central.</description>
     </key>
     <key name="swap-right-order" type="b">
@@ -71,7 +71,7 @@
     </key>
     <key name="island-height" type="i">
       <range min="36" max="88"/>
-      <default>54</default>
+      <default>52</default>
       <summary>Altura unificada de las 3 islas (px)</summary>
       <description>Altura exacta compartida por los 3 docks inferiores.</description>
     </key>
@@ -83,15 +83,15 @@
     </key>
     <key name="border-radius" type="i">
       <range min="0" max="48"/>
-      <default>26</default>
+      <default>24</default>
       <summary>Radio de bordes (px)</summary>
       <description>Curvatura de las esquinas de las 3 islas.</description>
     </key>
     <key name="background-opacity" type="i">
       <range min="0" max="100"/>
       <default>82</default>
-      <summary>Opacidad del fondo clásico (%)</summary>
-      <description>Nivel de transparencia cuando el modo Liquid Glass está desactivado.</description>
+      <summary>Opacidad del fondo (%)</summary>
+      <description>Nivel de transparencia compartido por las 3 islas.</description>
     </key>
     <key name="show-border" type="b">
       <default>true</default>
@@ -112,44 +112,6 @@
       <default>true</default>
       <summary>Revelar islas con el mouse en pantalla completa</summary>
       <description>Permite mostrar cada isla individualmente en pantalla completa al mover el mouse a su zona del borde inferior.</description>
-    </key>
-    <key name="liquid-glass" type="b">
-      <default>true</default>
-      <summary>Modo Full Liquid Glass (estilo macOS)</summary>
-      <description>Activa el shader GPU de vidrio líquido con desenfoque en vivo, refracción óptica en bordes, dispersión cromática y reflejo especular que sigue al cursor.</description>
-    </key>
-    <key name="liquid-glass-style" type="s">
-      <choices>
-        <choice value="clear"/>
-        <choice value="dark"/>
-        <choice value="frost"/>
-      </choices>
-      <default>'clear'</default>
-      <summary>Acabado del vidrio Liquid Glass</summary>
-      <description>Estilo óptico del cristal: clear (cristal puro Tahoe), dark (ahumado oscuro) o frost (esmerilado claro).</description>
-    </key>
-    <key name="glass-blur-radius" type="i">
-      <range min="0" max="48"/>
-      <default>18</default>
-      <summary>Intensidad de desenfoque Liquid Glass</summary>
-      <description>Radio de desenfoque GPU aplicado al cristal de las 3 islas.</description>
-    </key>
-    <key name="glass-refraction" type="i">
-      <range min="0" max="100"/>
-      <default>70</default>
-      <summary>Refracción óptica y dispersión RGB (%)</summary>
-      <description>Curvatura de lente y aberración cromática prismática en los bordes de cada isla.</description>
-    </key>
-    <key name="glass-specular" type="i">
-      <range min="0" max="100"/>
-      <default>80</default>
-      <summary>Brillo Fresnel y reflejo del cursor (%)</summary>
-      <description>Intensidad del bisel especular superior y del destello dinámico que sigue al puntero.</description>
-    </key>
-    <key name="liquid-glass-popups" type="b">
-      <default>true</default>
-      <summary>Estilo Liquid Glass en menús emergentes</summary>
-      <description>Aplica estética translúcida de vidrio líquido al calendario, centro de control y menú de apps.</description>
     </key>
   </schema>
 </schemalist>

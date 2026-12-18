@@ -10,8 +10,6 @@ import {AppMenu} from 'resource:///org/gnome/shell/ui/appMenu.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
-import {GlassIslandSurface} from './liquidGlass.js';
-
 const MIN_ICON_SIZE = 20;
 const BUTTON_HPADDING = 14;
 const APPS_SPACING = 4;
@@ -40,13 +38,13 @@ export class CenterAppDock {
         this._restRect = null;
         this._isOverflowing = false;
 
-        this._surface = new GlassIslandSurface(
-            'bottomIslandCenter',
-            'bottom-island-center',
-            this._settings
-        );
-        this.actor = this._surface.root;
-        this._contentBox = this._surface.content;
+        this.actor = new St.BoxLayout({
+            name: 'bottomIslandCenter',
+            style_class: 'bottom-island bottom-island-center',
+            reactive: true,
+            track_hover: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
 
         this._scrollView = new St.ScrollView({
             style_class: 'bottom-dock-scroll',
@@ -64,16 +62,16 @@ export class CenterAppDock {
             y_expand: true,
         });
         this._scrollView.set_child(this._appsBox);
-        this._contentBox.add_child(this._scrollView);
+        this.actor.add_child(this._scrollView);
 
         this._showAppsSeparator = new St.Widget({
             style_class: 'bottom-island-separator',
             y_expand: true,
         });
-        this._contentBox.add_child(this._showAppsSeparator);
+        this.actor.add_child(this._showAppsSeparator);
 
         this._showAppsButton = this._createShowAppsButton();
-        this._contentBox.add_child(this._showAppsButton);
+        this.actor.add_child(this._showAppsButton);
 
         this._menuManager = new PopupMenu.PopupMenuManager(this.actor);
 
@@ -81,7 +79,7 @@ export class CenterAppDock {
             style_class: 'dash-label bottom-dock-tooltip',
             visible: false,
         });
-        Main.layoutManager.addChrome(this._tooltip, {affectsStruts: false});
+        Main.layoutManager.addTopChrome(this._tooltip, {affectsStruts: false});
 
         // Horizontal scroll & leave reset for magnification
         this.actor.connectObject(
@@ -171,21 +169,16 @@ export class CenterAppDock {
 
         this._menuManager = null;
 
-        this._surface?.destroy();
-        this._surface = null;
-        this.actor = null;
-        this._contentBox = null;
+        if (this.actor) {
+            if (this.actor.get_parent())
+                Main.layoutManager.removeChrome(this.actor);
+            this.actor.destroy();
+            this.actor = null;
+        }
     }
 
-    applyGlassSettings() {
-        this._surface?.applySettings();
-        this._syncPopupGlassStyle();
-        if (!this._settings.get_boolean('dock-magnification'))
-            this._setHoveredIndex(-1);
-    }
-
-    updateBackgroundOffset(stageX, stageY) {
-        this._surface?.updateBackgroundOffset(stageX, stageY);
+    resetMagnification() {
+        this._setHoveredIndex(-1);
     }
 
     setAvailableWidth(availableWidth) {
@@ -472,12 +465,15 @@ export class CenterAppDock {
     }
 
     _addAppButton(app, iconSize) {
+        const buttonMask = (St.ButtonMask.PRIMARY ?? St.ButtonMask.ONE) |
+            (St.ButtonMask.MIDDLE ?? St.ButtonMask.TWO);
+
         const button = new St.Button({
             style_class: 'bottom-dock-app-button',
             reactive: true,
             can_focus: true,
             track_hover: true,
-            button_mask: St.ButtonMask.ONE | St.ButtonMask.TWO,
+            button_mask: buttonMask,
             y_align: Clutter.ActorAlign.CENTER,
         });
 
@@ -698,38 +694,21 @@ export class CenterAppDock {
             });
             item.menu.setApp(item.app);
             item.menu.connect('open-state-changed', (_menu, isOpen) => {
-                if (isOpen)
+                if (isOpen) {
                     item.button.add_style_pseudo_class('checked');
-                else
+                    if (item.menu.actor.get_parent() === Main.uiGroup)
+                        Main.uiGroup.set_child_above_sibling(item.menu.actor, null);
+                } else {
                     item.button.remove_style_pseudo_class('checked');
+                }
                 this._onMenuStateChanged?.();
             });
 
-            this._applyPopupClassToMenu(item.menu);
             Main.uiGroup.add_child(item.menu.actor);
             this._menuManager.addMenu(item.menu);
         }
 
         item.menu.toggle();
-    }
-
-    _applyPopupClassToMenu(menu) {
-        if (!menu?.actor)
-            return;
-        const glassPopups =
-            this._settings.get_boolean('liquid-glass') &&
-            this._settings.get_boolean('liquid-glass-popups');
-        if (glassPopups)
-            menu.actor.add_style_class_name('bottom-islands-glass-popup');
-        else
-            menu.actor.remove_style_class_name('bottom-islands-glass-popup');
-    }
-
-    _syncPopupGlassStyle() {
-        for (const item of this._appItems.values()) {
-            if (item.menu)
-                this._applyPopupClassToMenu(item.menu);
-        }
     }
 
     _updateAllIndicators() {
@@ -809,6 +788,8 @@ export class CenterAppDock {
             return;
 
         this._tooltip.set_text(text);
+        if (this._tooltip.get_parent() === Main.uiGroup)
+            Main.uiGroup.set_child_above_sibling(this._tooltip, null);
         this._tooltip.show();
 
         const [stageX, stageY] = sourceActor.get_transformed_position();
