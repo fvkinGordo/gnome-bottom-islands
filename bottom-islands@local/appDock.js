@@ -385,8 +385,8 @@ export class CenterAppDock {
         const desiredIconSize = this._settings.get_int('icon-size');
         const showAppsBtn = this._settings.get_boolean('show-apps-button');
 
-        // Leave clean vertical room so hover magnification never clips against ScrollView top
-        const maxFittingIcon = Math.max(MIN_ICON_SIZE, islandHeight - 18);
+        // Fit comfortably inside the unified outer border-box height (including padding, dots & hover zoom)
+        const maxFittingIcon = Math.max(MIN_ICON_SIZE, islandHeight - 20);
         const baseIconSize = Math.min(desiredIconSize, maxFittingIcon);
 
         const showAppsWidth = showAppsBtn

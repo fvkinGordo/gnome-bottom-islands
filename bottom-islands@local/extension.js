@@ -421,6 +421,7 @@ export default class BottomIslandsExtension extends Extension {
     _applyStyles() {
         const height = this._settings.get_int('island-height');
         const radius = this._settings.get_int('border-radius');
+        const clampedRadius = Math.min(radius, Math.floor(height / 2));
         const opacity = this._settings.get_int('background-opacity') / 100.0;
         const showBorder = this._settings.get_boolean('show-border');
 
@@ -429,16 +430,17 @@ export default class BottomIslandsExtension extends Extension {
             : 'border: 1px solid transparent;';
 
         const inlineStyle = [
-            `height: ${height}px;`,
-            `min-height: ${height}px;`,
-            `border-radius: ${radius}px;`,
+            `border-radius: ${clampedRadius}px;`,
             `background-color: rgba(36, 36, 38, ${opacity.toFixed(2)});`,
             borderRule,
         ].join(' ');
 
         for (const island of [this._leftIsland, this._centerDock?.actor, this._rightIsland]) {
-            if (island)
-                island.set_style(inlineStyle);
+            if (!island)
+                continue;
+            // Enforce identical outer border-box height across all 3 islands so corner radii match 1:1
+            island.set_height(height);
+            island.set_style(inlineStyle);
         }
     }
 

@@ -1,7 +1,7 @@
 /* Bottom Islands - Unified 3-dock bottom layout for GNOME Shell */
 
 .bottom-island {
-    padding: 4px 8px;
+    padding: 3px 8px;
     spacing: 2px;
     font-weight: bold;
     color: #ffffff;
@@ -10,16 +10,16 @@
 }
 
 .bottom-island-left {
-    padding: 4px 10px;
+    padding: 3px 10px;
 }
 
 .bottom-island-center {
-    padding: 2px 8px;
+    padding: 3px 8px;
     spacing: 4px;
 }
 
 .bottom-island-right {
-    padding: 4px 10px;
+    padding: 3px 10px;
     spacing: 4px;
 }
 
@@ -45,7 +45,7 @@
 
 .bottom-dock-app-button {
     border-radius: 14px;
-    padding: 3px 6px 2px 6px;
+    padding: 2px 6px 1px 6px;
     background-color: transparent;
     transition-duration: 140ms;
 }
