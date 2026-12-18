@@ -51,15 +51,10 @@ export class CenterAppDock {
         this._restRect = null;
         this._isOverflowing = false;
 
-        // Drag & Drop state for favorite reordering
+        // Drag & Drop state for live favorite reordering
         this._dragState = null;
         this._dragCaptureId = 0;
         this._lastDragEndUs = 0;
-        this._dropIndicator = new St.Widget({
-            style_class: 'bottom-dock-drop-indicator',
-            visible: false,
-            y_expand: true,
-        });
 
         this.actor = new St.BoxLayout({
             name: `bottomIslandCenter_${this._monitorIndex}`,
@@ -221,13 +216,6 @@ export class CenterAppDock {
         this.actor?.disconnectObject(this);
 
         this._clearAppButtons();
-
-        if (this._dropIndicator) {
-            if (this._dropIndicator.get_parent())
-                this._dropIndicator.get_parent().remove_child(this._dropIndicator);
-            this._dropIndicator.destroy();
-            this._dropIndicator = null;
-        }
 
         if (this._tooltip) {
             Main.layoutManager.removeChrome(this._tooltip);
@@ -612,9 +600,6 @@ export class CenterAppDock {
         this._hideTooltip();
         this._hoveredIndex = -1;
 
-        if (this._dropIndicator?.get_parent())
-            this._dropIndicator.get_parent().remove_child(this._dropIndicator);
-
         for (const item of this._appItems.values()) {
             if (item.menu) {
                 this._menuManager?.removeMenu(item.menu);
@@ -825,8 +810,10 @@ export class CenterAppDock {
             startY,
             active: false,
             ghost: null,
+            origCenters: [],
+            slotStep: item.iconSize + BUTTON_HPADDING + APPS_SPACING,
+            dockCenterY: startY,
             targetIndex: item.favIndex,
-            lastInsertAt: -1,
         };
 
         this._dragCaptureId = global.stage.connect('captured-event', (_stage, event) => {
@@ -887,16 +874,39 @@ export class CenterAppDock {
         state.active = true;
         this._hideTooltip();
         this._setHoveredIndex(-1);
-        state.item.button.add_style_class_name('dragging');
 
+        // Snapshot resting horizontal slot centers once before shifting so transitions never jitter
+        const centers = [];
+        for (const fav of this._favoriteItems) {
+            const [bx, by] = fav.button.get_transformed_position();
+            const [bw, bh] = fav.button.get_transformed_size();
+            centers.push(bx + bw / 2);
+            if (fav === state.item)
+                state.dockCenterY = by + bh / 2;
+        }
+        state.origCenters = centers;
+        if (centers.length >= 2) {
+            const delta = centers[1] - centers[0];
+            if (delta > 10)
+                state.slotStep = delta;
+        }
+
+        // Turn original button into a subtle target-slot pill while the lifted ghost follows the cursor
+        state.item.button.add_style_class_name('dragging-slot');
+        state.item.iconBin.opacity = 0;
+        state.item.indicatorsBox.opacity = 0;
+
+        const ghostSize = Math.round(state.item.iconSize * 1.12);
         const ghost = new St.Bin({
-            child: state.item.app.create_icon_texture(state.item.iconSize + 4),
-            opacity: 220,
+            style_class: 'bottom-dock-drag-ghost',
+            child: state.item.app.create_icon_texture(ghostSize),
+            opacity: 245,
             reactive: false,
         });
         Main.uiGroup.add_child(ghost);
         raisePopupAboveIslands(ghost);
         state.ghost = ghost;
+        state.ghostSize = ghostSize;
 
         this._updateDragPosition(state, x, y);
         this._onMenuStateChanged?.();
@@ -904,49 +914,49 @@ export class CenterAppDock {
 
     _updateDragPosition(state, x, y) {
         if (state.ghost) {
-            const half = Math.round((state.item.iconSize + 4) / 2);
-            state.ghost.set_position(Math.round(x - half), Math.round(y - half));
+            const half = Math.round((state.ghostSize ?? state.item.iconSize) / 2);
+            // Gently tether ghost vertically near the dock while following cursor smoothly
+            const clampedY = state.dockCenterY + Math.max(-24, Math.min(18, y - state.dockCenterY)) - 4;
+            state.ghost.set_position(Math.round(x - half), Math.round(clampedY - half));
         }
 
-        // Compute target favorite slot based on horizontal pointer position
-        let targetIdx = this._favoriteItems.length - 1;
-        for (let i = 0; i < this._favoriteItems.length; i++) {
-            const btn = this._favoriteItems[i].button;
-            if (!btn.mapped)
-                continue;
-            const [bx] = btn.get_transformed_position();
-            const [bw] = btn.get_transformed_size();
-            if (x < bx + bw / 2) {
+        // Determine target favorite slot using exact midpoints between snapshotted slot centers
+        const centers = state.origCenters;
+        let targetIdx = centers.length - 1;
+        for (let i = 0; i < centers.length - 1; i++) {
+            const midpoint = (centers[i] + centers[i + 1]) / 2;
+            if (x < midpoint) {
                 targetIdx = i;
                 break;
             }
         }
+        targetIdx = Math.max(0, Math.min(this._favoriteItems.length - 1, targetIdx));
+
+        if (targetIdx === state.targetIndex)
+            return;
 
         state.targetIndex = targetIdx;
+        const origIdx = state.item.favIndex;
+        const step = state.slotStep;
 
-        // Place vertical drop indicator only when target slot differs from original & actually changed
-        if (this._dropIndicator) {
-            if (targetIdx === state.item.favIndex) {
-                if (state.lastInsertAt !== -1) {
-                    this._dropIndicator.hide();
-                    if (this._dropIndicator.get_parent())
-                        this._dropIndicator.get_parent().remove_child(this._dropIndicator);
-                    state.lastInsertAt = -1;
-                }
-                return;
+        // Live-slide every favorite into its exact preview position so the user sees the final layout
+        for (let i = 0; i < this._favoriteItems.length; i++) {
+            const fav = this._favoriteItems[i];
+            let shiftSlots = 0;
+
+            if (i === origIdx) {
+                shiftSlots = targetIdx - origIdx;
+            } else if (origIdx < targetIdx && i > origIdx && i <= targetIdx) {
+                shiftSlots = -1;
+            } else if (origIdx > targetIdx && i >= targetIdx && i < origIdx) {
+                shiftSlots = 1;
             }
 
-            const targetItem = this._favoriteItems[targetIdx];
-            if (targetItem && targetItem.button.get_parent() === this._appsBox) {
-                if (this._dropIndicator.get_parent())
-                    this._dropIndicator.get_parent().remove_child(this._dropIndicator);
-
-                const childIdx = this._appsBox.get_children().indexOf(targetItem.button);
-                const insertAt = targetIdx > state.item.favIndex ? childIdx + 1 : childIdx;
-                this._appsBox.insert_child_at_index(this._dropIndicator, insertAt);
-                this._dropIndicator.show();
-                state.lastInsertAt = insertAt;
-            }
+            fav.button.ease({
+                translation_x: Math.round(shiftSlots * step),
+                duration: 150,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            });
         }
     }
 
@@ -956,22 +966,30 @@ export class CenterAppDock {
             this._dragCaptureId = 0;
         }
 
-        if (this._dropIndicator) {
-            this._dropIndicator.hide();
-            if (this._dropIndicator.get_parent())
-                this._dropIndicator.get_parent().remove_child(this._dropIndicator);
-        }
-
         if (this._dragState) {
             const {item, ghost, active} = this._dragState;
-            item?.button?.remove_style_class_name('dragging');
-            item?.button?.remove_style_pseudo_class('active');
-            item?.button?.sync_hover();
+
+            for (const fav of this._favoriteItems) {
+                fav.button.remove_all_transitions();
+                fav.button.translation_x = 0;
+            }
+
+            if (item) {
+                item.button?.remove_style_class_name('dragging-slot');
+                item.button?.remove_style_pseudo_class('active');
+                item.button?.sync_hover();
+                if (item.iconBin)
+                    item.iconBin.opacity = 255;
+                if (item.indicatorsBox)
+                    item.indicatorsBox.opacity = 255;
+            }
+
             if (ghost) {
                 if (ghost.get_parent())
                     ghost.get_parent().remove_child(ghost);
                 ghost.destroy();
             }
+
             this._dragState = null;
             if (active) {
                 this._onMenuStateChanged?.();
