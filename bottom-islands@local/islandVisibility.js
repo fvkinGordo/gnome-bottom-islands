@@ -30,6 +30,17 @@ export function raiseAboveWindows(actor) {
         Main.uiGroup.set_child_above_sibling(actor, global.top_window_group);
 }
 
+export function raisePopupAboveIslands(actor) {
+    if (!actor || actor.get_parent() !== Main.uiGroup)
+        return;
+
+    const modalGroup = Main.layoutManager?.modalDialogGroup;
+    if (modalGroup && Main.uiGroup.contains(modalGroup))
+        Main.uiGroup.set_child_below_sibling(actor, modalGroup);
+    else
+        Main.uiGroup.set_child_above_sibling(actor, null);
+}
+
 export class IslandVisibilityController {
     constructor(settings) {
         this._settings = settings;
@@ -45,7 +56,7 @@ export class IslandVisibilityController {
         this._trackExistingWindows();
     }
 
-    registerIsland(id, actor, hasOpenMenu) {
+    registerIsland(id, actor, hasOpenMenu, callbacks = {}) {
         const trigger = new St.Widget({
             name: `bottomIslandTrigger_${id}`,
             reactive: true,
@@ -64,6 +75,8 @@ export class IslandVisibilityController {
             actor,
             trigger,
             hasOpenMenu,
+            onHide: callbacks.onHide ?? null,
+            onShow: callbacks.onShow ?? null,
             enabled: false,
             hidden: false,
             revealed: false,
@@ -401,6 +414,7 @@ export class IslandVisibilityController {
         actor.remove_all_transitions();
 
         if (hide) {
+            entry.onHide?.();
             actor.reactive = false;
             actor.ease({
                 translation_y: slideDist,
@@ -418,6 +432,7 @@ export class IslandVisibilityController {
             raiseAboveWindows(actor);
             actor.show();
             actor.reactive = true;
+            entry.onShow?.();
             if (actor.opacity === 0 && Math.abs(actor.translation_y) < 1)
                 actor.translation_y = slideDist;
 
@@ -432,6 +447,7 @@ export class IslandVisibilityController {
                         entry.actor.opacity = 255;
                         entry.actor.show();
                         entry.actor.reactive = true;
+                        entry.onShow?.();
                     }
                 },
             });

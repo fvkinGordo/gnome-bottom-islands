@@ -10,6 +10,8 @@ import {AppMenu} from 'resource:///org/gnome/shell/ui/appMenu.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
+import {raisePopupAboveIslands} from './islandVisibility.js';
+
 const MIN_ICON_SIZE = 20;
 const BUTTON_HPADDING = 14;
 const APPS_SPACING = 4;
@@ -28,6 +30,8 @@ export class CenterAppDock {
 
         this._availableWidth = 900;
         this._effectiveIconSize = 32;
+        this._lastRebuildKey = '';
+        this._pendingRebuild = false;
         this._appItems = new Map();
         this._orderedItems = [];
         this._hoveredIndex = -1;
@@ -81,12 +85,16 @@ export class CenterAppDock {
         });
         Main.layoutManager.addTopChrome(this._tooltip, {affectsStruts: false});
 
-        // Horizontal scroll & leave reset for magnification
+        // Horizontal scroll, visibility cleanup & leave reset for magnification
         this.actor.connectObject(
             'scroll-event', (_actor, event) => this._onScrollEvent(event),
             'leave-event', () => {
                 this._setHoveredIndex(-1);
                 return Clutter.EVENT_PROPAGATE;
+            },
+            'notify::visible', () => {
+                if (!this.actor?.visible)
+                    this.onBeforeHide();
             },
             this
         );
@@ -181,6 +189,29 @@ export class CenterAppDock {
         this._setHoveredIndex(-1);
     }
 
+    onBeforeHide() {
+        this._hideTooltip();
+        this._setHoveredIndex(-1);
+    }
+
+    estimateWidth() {
+        const {favorites, unpinnedRunning} = this._getOrderedApps();
+        const totalApps = favorites.length + unpinnedRunning.length;
+        const hasDivider = favorites.length > 0 && unpinnedRunning.length > 0;
+        const metrics = this._computeLayoutMetrics(totalApps, hasDivider);
+
+        if (metrics.overflowing)
+            return this._availableWidth;
+
+        const showAppsWidth = metrics.showAppsBtn
+            ? (Math.min(metrics.effectiveIconSize, 26) + BUTTON_HPADDING + (totalApps > 0 ? SEPARATOR_WIDTH : 0))
+            : 0;
+        const dividerWidth = hasDivider ? SEPARATOR_WIDTH : 0;
+        const spacingTotal = Math.max(0, totalApps - 1) * APPS_SPACING;
+        const appsWidth = totalApps * (metrics.effectiveIconSize + BUTTON_HPADDING) + spacingTotal;
+        return Math.min(this._availableWidth, Math.max(48, ISLAND_HPADDING + showAppsWidth + dividerWidth + appsWidth));
+    }
+
     setAvailableWidth(availableWidth) {
         const clamped = Math.max(120, Math.floor(availableWidth));
         if (Math.abs(clamped - this._availableWidth) < 2)
@@ -191,7 +222,7 @@ export class CenterAppDock {
     }
 
     refresh() {
-        this._scheduleRebuild();
+        this._scheduleRebuild(true);
     }
 
     setFallbackGeometryActor(actor) {
@@ -302,13 +333,17 @@ export class CenterAppDock {
             winActor.meta_window?.set_icon_geometry(null);
     }
 
-    _scheduleRebuild() {
+    _scheduleRebuild(force = false) {
+        if (force)
+            this._forceRebuild = true;
         if (this._rebuildIdleId)
             return;
 
         this._rebuildIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             this._rebuildIdleId = 0;
-            this._rebuild();
+            const shouldForce = Boolean(this._forceRebuild);
+            this._forceRebuild = false;
+            this._rebuild(shouldForce);
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -350,7 +385,8 @@ export class CenterAppDock {
         const desiredIconSize = this._settings.get_int('icon-size');
         const showAppsBtn = this._settings.get_boolean('show-apps-button');
 
-        const maxFittingIcon = Math.max(MIN_ICON_SIZE, islandHeight - 16);
+        // Leave clean vertical room so hover magnification never clips against ScrollView top
+        const maxFittingIcon = Math.max(MIN_ICON_SIZE, islandHeight - 18);
         const baseIconSize = Math.min(desiredIconSize, maxFittingIcon);
 
         const showAppsWidth = showAppsBtn
@@ -419,19 +455,49 @@ export class CenterAppDock {
         this._appsBox?.destroy_all_children();
     }
 
-    _rebuild() {
+    _rebuild(force = false) {
         if (!this.actor)
             return;
-
-        this._clearAppButtons();
 
         const {favorites, unpinnedRunning} = this._getOrderedApps();
         const totalApps = favorites.length + unpinnedRunning.length;
         const hasDivider = favorites.length > 0 && unpinnedRunning.length > 0;
 
         const metrics = this._computeLayoutMetrics(totalApps, hasDivider);
-        this._effectiveIconSize = metrics.effectiveIconSize;
+        const nextKey = [
+            favorites.map(a => a.get_id()).join(','),
+            unpinnedRunning.map(a => a.get_id()).join(','),
+            metrics.effectiveIconSize,
+            metrics.showAppsBtn ? 1 : 0,
+        ].join('|');
+
         this._isOverflowing = metrics.overflowing;
+        if (metrics.scrollWidth > 0)
+            this._scrollView.set_width(metrics.scrollWidth);
+        else
+            this._scrollView.set_width(-1);
+
+        // Avoid destroying buttons, closing menus, or resetting scroll if app list & icon size didn't change
+        if (!force && nextKey === this._lastRebuildKey) {
+            this._updateAllIndicators();
+            this._syncShowAppsChecked();
+            this._onLayoutChanged?.();
+            return;
+        }
+
+        // Never destroy an active right-click AppMenu underneath the user; defer rebuild until it closes
+        if (!force && this.hasOpenMenu()) {
+            this._pendingRebuild = true;
+            this._updateAllIndicators();
+            return;
+        }
+
+        const savedScroll = this._scrollView?.hadjustment?.value ?? 0;
+
+        this._clearAppButtons();
+        this._pendingRebuild = false;
+        this._lastRebuildKey = nextKey;
+        this._effectiveIconSize = metrics.effectiveIconSize;
 
         for (const app of favorites)
             this._addAppButton(app, metrics.effectiveIconSize);
@@ -453,10 +519,16 @@ export class CenterAppDock {
         if (this._showAppsIcon)
             this._showAppsIcon.icon_size = gridIconSize;
 
-        if (metrics.scrollWidth > 0)
+        if (metrics.scrollWidth > 0) {
             this._scrollView.set_width(metrics.scrollWidth);
-        else
+            if (savedScroll > 0 && this._scrollView.hadjustment) {
+                const adj = this._scrollView.hadjustment;
+                const maxVal = Math.max(0, adj.upper - adj.page_size);
+                adj.value = Math.min(savedScroll, maxVal);
+            }
+        } else {
             this._scrollView.set_width(-1);
+        }
 
         this._updateAllIndicators();
         this._syncShowAppsChecked();
@@ -489,7 +561,7 @@ export class CenterAppDock {
             child: iconActor,
             x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER,
-            pivot_point: new Graphene.Point({x: 0.5, y: 0.85}),
+            pivot_point: new Graphene.Point({x: 0.5, y: 0.5}),
         });
 
         const indicatorsBox = new St.BoxLayout({
@@ -556,11 +628,11 @@ export class CenterAppDock {
             if (useMag && idx >= 0) {
                 const dist = Math.abs(i - idx);
                 if (dist === 0) {
-                    targetScale = 1.22;
-                    targetLift = -4;
+                    targetScale = 1.14;
+                    targetLift = -1;
                 } else if (dist === 1) {
-                    targetScale = 1.09;
-                    targetLift = -2;
+                    targetScale = 1.06;
+                    targetLift = 0;
                 }
             }
 
@@ -569,7 +641,7 @@ export class CenterAppDock {
                 scale_y: targetScale,
                 translation_y: targetLift,
                 duration: 135,
-                mode: targetScale > 1.15
+                mode: targetScale > 1.10
                     ? Clutter.AnimationMode.EASE_OUT_BACK
                     : Clutter.AnimationMode.EASE_OUT_QUAD,
             });
@@ -678,10 +750,15 @@ export class CenterAppDock {
             return;
         }
 
-        if (focusedIdx === -1) {
+        // Sort by stable window ID so repeated clicks cycle cleanly through 3+ windows (A -> B -> C -> A)
+        const stableWindows = [...windows].sort((a, b) => a.get_id() - b.get_id());
+        const stableFocusedIdx = stableWindows.indexOf(focusWin);
+
+        if (stableFocusedIdx === -1) {
+            // Focus most recently used window first
             Main.activateWindow(windows[0]);
         } else {
-            const nextWin = windows[(focusedIdx + 1) % windows.length];
+            const nextWin = stableWindows[(stableFocusedIdx + 1) % stableWindows.length];
             Main.activateWindow(nextWin);
         }
     }
@@ -696,10 +773,13 @@ export class CenterAppDock {
             item.menu.connect('open-state-changed', (_menu, isOpen) => {
                 if (isOpen) {
                     item.button.add_style_pseudo_class('checked');
-                    if (item.menu.actor.get_parent() === Main.uiGroup)
-                        Main.uiGroup.set_child_above_sibling(item.menu.actor, null);
+                    raisePopupAboveIslands(item.menu.actor);
                 } else {
                     item.button.remove_style_pseudo_class('checked');
+                    if (this._pendingRebuild) {
+                        this._pendingRebuild = false;
+                        this._scheduleRebuild();
+                    }
                 }
                 this._onMenuStateChanged?.();
             });
@@ -788,8 +868,7 @@ export class CenterAppDock {
             return;
 
         this._tooltip.set_text(text);
-        if (this._tooltip.get_parent() === Main.uiGroup)
-            Main.uiGroup.set_child_above_sibling(this._tooltip, null);
+        raisePopupAboveIslands(this._tooltip);
         this._tooltip.show();
 
         const [stageX, stageY] = sourceActor.get_transformed_position();

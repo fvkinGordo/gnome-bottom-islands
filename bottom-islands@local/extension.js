@@ -6,7 +6,14 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {CenterAppDock} from './appDock.js';
-import {IslandVisibilityController, raiseAboveWindows} from './islandVisibility.js';
+import {
+    IslandVisibilityController,
+    raiseAboveWindows,
+    raisePopupAboveIslands,
+} from './islandVisibility.js';
+
+const RIGHT_AUX_ROLES = ['screenRecording', 'screenSharing'];
+const RIGHT_MENU_ROLES = ['dateMenu', 'quickSettings', 'screenRecording', 'screenSharing'];
 
 export default class BottomIslandsExtension extends Extension {
     enable() {
@@ -90,8 +97,11 @@ export default class BottomIslandsExtension extends Extension {
         Main.layoutManager.disconnectObject(this);
         this._settings?.disconnectObject(this);
 
-        for (const role of ['dateMenu', 'quickSettings'])
+        for (const role of RIGHT_MENU_ROLES)
             Main.panel?.statusArea?.[role]?.menu?.disconnectObject(this);
+
+        for (const role of RIGHT_AUX_ROLES)
+            Main.panel?.statusArea?.[role]?.disconnectObject(this);
 
         this._visibilityController?.destroy();
         this._visibilityController = null;
@@ -154,32 +164,35 @@ export default class BottomIslandsExtension extends Extension {
         this._visibilityController.registerIsland(
             'left',
             this._leftIsland,
-            () => false
+            () => false,
+            {onShow: () => this._schedulePosition()}
         );
 
         this._visibilityController.registerIsland(
             'center',
             this._centerDock.actor,
-            () => Boolean(this._centerDock?.hasOpenMenu())
+            () => Boolean(this._centerDock?.hasOpenMenu()),
+            {
+                onHide: () => this._centerDock?.onBeforeHide(),
+                onShow: () => this._schedulePosition(),
+            }
         );
 
         this._visibilityController.registerIsland(
             'right',
             this._rightIsland,
-            () => Boolean(
-                Main.panel?.statusArea?.dateMenu?.menu?.isOpen ||
-                Main.panel?.statusArea?.quickSettings?.menu?.isOpen
-            )
+            () => RIGHT_MENU_ROLES.some(role => Boolean(Main.panel?.statusArea?.[role]?.menu?.isOpen)),
+            {onShow: () => this._schedulePosition()}
         );
     }
 
     _connectRightMenuSignals() {
-        for (const role of ['dateMenu', 'quickSettings']) {
+        for (const role of RIGHT_MENU_ROLES) {
             const menu = Main.panel?.statusArea?.[role]?.menu;
             menu?.connectObject(
                 'open-state-changed', (_m, isOpen) => {
-                    if (isOpen && menu.actor?.get_parent() === Main.uiGroup)
-                        Main.uiGroup.set_child_above_sibling(menu.actor, null);
+                    if (isOpen)
+                        raisePopupAboveIslands(menu.actor);
                     this._visibilityController?.scheduleEvaluate();
                 },
                 this
@@ -279,6 +292,9 @@ export default class BottomIslandsExtension extends Extension {
             this._rightSeparator.get_parent().remove_child(this._rightSeparator);
 
         if (showRight) {
+            for (const auxRole of RIGHT_AUX_ROLES)
+                this._moveIndicatorToIsland(auxRole, this._rightIsland);
+
             const firstRole = swapRight ? 'quickSettings' : 'dateMenu';
             const secondRole = swapRight ? 'dateMenu' : 'quickSettings';
 
@@ -286,6 +302,8 @@ export default class BottomIslandsExtension extends Extension {
             this._rightIsland.add_child(this._rightSeparator);
             this._moveIndicatorToIsland(secondRole, this._rightIsland);
         } else {
+            for (const auxRole of RIGHT_AUX_ROLES)
+                this._restoreIndicator(auxRole);
             this._restoreIndicator('dateMenu');
             this._restoreIndicator('quickSettings');
         }
@@ -322,7 +340,19 @@ export default class BottomIslandsExtension extends Extension {
         container.y_align = Clutter.ActorAlign.FILL;
         container.y_expand = true;
         targetIsland.add_child(container);
-        container.show();
+
+        if (RIGHT_AUX_ROLES.includes(role)) {
+            container.visible = indicator.visible;
+            indicator.connectObject(
+                'notify::visible', () => {
+                    container.visible = indicator.visible;
+                    this._schedulePosition();
+                },
+                this
+            );
+        } else {
+            container.show();
+        }
 
         this._setIndicatorArrowSide(indicator, St.Side.BOTTOM);
     }
@@ -335,12 +365,15 @@ export default class BottomIslandsExtension extends Extension {
         const indicator = Main.panel?.statusArea?.[role];
         if (indicator?.container) {
             const container = indicator.container;
+            if (RIGHT_AUX_ROLES.includes(role))
+                indicator.disconnectObject(this);
             const currentParent = container.get_parent();
             if (currentParent)
                 currentParent.remove_child(container);
 
             container.y_align = saved.yAlign;
             container.y_expand = saved.yExpand;
+            container.show();
 
             const targetParent = this._resolveFallbackParent(role, saved.parent);
             if (targetParent) {
@@ -461,24 +494,39 @@ export default class BottomIslandsExtension extends Extension {
         const centerActor = this._centerDock?.actor;
         const showCenter = this._settings.get_boolean('show-center-island') && Boolean(centerActor);
 
-        let leftRightEdge = monitor.x + sideMargin;
-        let rightLeftEdge = monitor.x + monitor.width - sideMargin;
+        const [leftW, leftH] = showLeft
+            ? this._measureActor('left', this._leftIsland, unifiedHeight)
+            : [0, unifiedHeight];
+        const [rightW, rightH] = showRight
+            ? this._measureActor('right', this._rightIsland, unifiedHeight)
+            : [0, unifiedHeight];
+
+        // Clamp side-margin dynamically so extreme values can never make the 3 islands overlap
+        const minCenterReserve = showCenter ? 160 : 0;
+        const gapCount = (showLeft && showCenter ? 1 : 0) + (showRight && showCenter ? 1 : 0) +
+            (showLeft && showRight && !showCenter ? 1 : 0);
+        const maxSafeSideMargin = Math.max(
+            0,
+            Math.floor((monitor.width - leftW - rightW - minCenterReserve - gap * gapCount) / 2)
+        );
+        const effectiveSideMargin = Math.min(sideMargin, maxSafeSideMargin);
+
+        let leftRightEdge = monitor.x + effectiveSideMargin;
+        let rightLeftEdge = monitor.x + monitor.width - effectiveSideMargin;
 
         if (showLeft) {
-            const [w, h] = this._measureActor('left', this._leftIsland, unifiedHeight);
-            const x = monitor.x + sideMargin;
-            const y = monitor.y + monitor.height - h - bottomMargin;
+            const x = monitor.x + effectiveSideMargin;
+            const y = monitor.y + monitor.height - leftH - bottomMargin;
             this._setPosIfChanged(this._leftIsland, x, y);
-            this._visibilityController?.updateIslandRect('left', x, y, w, h);
-            leftRightEdge = x + w + gap;
+            this._visibilityController?.updateIslandRect('left', x, y, leftW, leftH);
+            leftRightEdge = x + leftW + gap;
         }
 
         if (showRight) {
-            const [w, h] = this._measureActor('right', this._rightIsland, unifiedHeight);
-            const x = monitor.x + monitor.width - w - sideMargin;
-            const y = monitor.y + monitor.height - h - bottomMargin;
+            const x = monitor.x + monitor.width - rightW - effectiveSideMargin;
+            const y = monitor.y + monitor.height - rightH - bottomMargin;
             this._setPosIfChanged(this._rightIsland, x, y);
-            this._visibilityController?.updateIslandRect('right', x, y, w, h);
+            this._visibilityController?.updateIslandRect('right', x, y, rightW, rightH);
             rightLeftEdge = x - gap;
         }
 
@@ -486,7 +534,16 @@ export default class BottomIslandsExtension extends Extension {
             const availableWidth = Math.max(120, rightLeftEdge - leftRightEdge);
             this._centerDock.setAvailableWidth(availableWidth);
 
-            const [rawW, h] = this._measureActor('center', centerActor, unifiedHeight);
+            let rawW, h;
+            if (centerActor.visible) {
+                [rawW, h] = this._measureActor('center', centerActor, unifiedHeight);
+            } else {
+                // Compute fresh estimated width even while hidden so reveal never jumps horizontally
+                rawW = this._centerDock.estimateWidth();
+                h = unifiedHeight;
+                this._lastSizes.set('center', [rawW, h]);
+            }
+
             const w = Math.min(rawW, availableWidth);
             const idealX = monitor.x + (monitor.width - w) / 2;
             const maxX = Math.max(leftRightEdge, rightLeftEdge - w);
