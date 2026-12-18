@@ -93,6 +93,7 @@ export class IslandVisibilityController {
         this._previewPauseId = 0;
         this._previewPaused = false;
         this._stageCaptureId = 0;
+        this._destroyed = false;
 
         this._connectGlobalSignals();
         this._trackExistingWindows();
@@ -267,6 +268,8 @@ export class IslandVisibilityController {
     }
 
     evaluateAll() {
+        if (this._destroyed)
+            return;
         const monitor = this._getMonitor();
         for (const entry of this._islands.values())
             this._evaluateIsland(entry, monitor);
@@ -276,6 +279,7 @@ export class IslandVisibilityController {
     }
 
     destroy() {
+        this._destroyed = true;
         if (this._evalIdleId) {
             GLib.source_remove(this._evalIdleId);
             this._evalIdleId = 0;

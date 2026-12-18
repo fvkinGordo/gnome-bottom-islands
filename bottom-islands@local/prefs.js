@@ -37,7 +37,7 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
 
         this._addSwitchRow(generalGroup, settings, 'show-center-island',
             'Isla central (Apps)',
-            'Dock integrado con favoritos, Drag & Drop, apps abiertas y anti-superposición.');
+            'Dock integrado con favoritos, arrastrar y soltar, apps abiertas y anti-superposición.');
 
         this._addSwitchRow(generalGroup, settings, 'show-right-island',
             'Isla derecha (Hora y Centro de control)',

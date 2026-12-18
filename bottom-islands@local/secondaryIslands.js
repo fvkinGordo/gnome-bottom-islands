@@ -286,6 +286,7 @@ export class SecondaryMonitorSet {
             island.set_height(height);
             island.set_style(inlineStyle);
         }
+        this._centerDock?.syncButtonRadii();
     }
 
     refreshCenterDock() {

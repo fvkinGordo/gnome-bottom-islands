@@ -249,6 +249,26 @@ export class CenterAppDock {
         this._setHoveredIndex(-1);
     }
 
+    _computeInnerButtonRadius() {
+        const height = this._settings.get_int('island-height');
+        const outerRadius = Math.min(
+            this._settings.get_int('border-radius'),
+            Math.floor(height / 2)
+        );
+        // Full pill/circle when outer island is pill-shaped, concentric radius when more squared
+        if (outerRadius >= Math.floor(height / 2) - 3)
+            return 999;
+        return Math.max(4, outerRadius - 4);
+    }
+
+    syncButtonRadii() {
+        const r = this._computeInnerButtonRadius();
+        const style = `border-radius: ${r}px;`;
+        for (const item of this._orderedItems)
+            item.button?.set_style(style);
+        this._showAppsButton?.set_style(style);
+    }
+
     onBeforeHide() {
         this._cancelDrag();
         this._hideTooltip();
@@ -684,6 +704,7 @@ export class CenterAppDock {
 
         this._updateScrollButtonsState();
         this._updateAllIndicators();
+        this.syncButtonRadii();
         this._syncShowAppsChecked();
         this._onLayoutChanged?.();
         this.scheduleIconGeometriesUpdate();

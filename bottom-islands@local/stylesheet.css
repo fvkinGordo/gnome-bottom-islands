@@ -14,8 +14,8 @@
 }
 
 .bottom-island-center {
-    padding: 3px 8px;
-    spacing: 4px;
+    padding: 3px 6px;
+    spacing: 3px;
 }
 
 .bottom-island-right {
@@ -101,36 +101,36 @@
 }
 
 .bottom-dock-apps-box {
-    spacing: 4px;
+    spacing: 3px;
 }
 
 .bottom-dock-apps-separator {
-    margin: 10px 4px;
+    margin: 10px 3px;
 }
 
 .bottom-dock-app-button {
-    border-radius: 14px;
-    padding: 2px 6px 1px 6px;
+    border-radius: 999px;
+    padding: 2px 7px 1px 7px;
     background-color: transparent;
     transition-duration: 140ms;
 }
 
 .bottom-dock-app-button:hover,
 .bottom-dock-app-button:focus {
-    background-color: rgba(255, 255, 255, 0.16);
+    background-color: rgba(255, 255, 255, 0.17);
 }
 
 .bottom-dock-app-button:active,
 .bottom-dock-app-button:checked {
-    background-color: rgba(255, 255, 255, 0.26);
+    background-color: rgba(255, 255, 255, 0.28);
 }
 
 .bottom-dock-app-button.focused {
-    background-color: rgba(255, 255, 255, 0.11);
+    background-color: rgba(255, 255, 255, 0.12);
 }
 
 .bottom-dock-app-button.focused:hover {
-    background-color: rgba(255, 255, 255, 0.20);
+    background-color: rgba(255, 255, 255, 0.21);
 }
 
 .bottom-dock-app-content {
@@ -164,7 +164,8 @@
 }
 
 .bottom-dock-show-apps {
-    padding: 6px 8px;
+    border-radius: 999px;
+    padding: 6px 9px;
 }
 
 .bottom-dock-show-apps-icon {

@@ -854,6 +854,7 @@ export default class BottomIslandsExtension extends Extension {
             island.set_height(height);
             island.set_style(inlineStyle);
         }
+        this._centerDock?.syncButtonRadii();
     }
 
     _schedulePosition() {
