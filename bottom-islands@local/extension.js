@@ -67,6 +67,7 @@ export default class BottomIslandsExtension extends Extension {
         this._applyOverviewDashVisibility();
         this._syncSecondaryMonitors();
         this._schedulePosition();
+        this._visibilityController?.playEntrance('notch');
 
         Main.layoutManager.connectObject(
             'monitors-changed', () => this._onMonitorsChanged(),

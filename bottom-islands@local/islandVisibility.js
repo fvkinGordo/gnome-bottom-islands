@@ -5,7 +5,8 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-const ANIMATION_DURATION = 180;
+const OPEN_DURATION = 340;
+const HIDE_DURATION = 240;
 const TRIGGER_XPAD = 12;
 const FULLSCREEN_DWELL_MS = 55;
 const FULLSCREEN_DWELL_TOLERANCE = 16;
@@ -190,6 +191,7 @@ export class IslandVisibilityController {
             enabled: false,
             hidden: false,
             revealed: false,
+            animating: false,
             rect: {x: 0, y: 0, width: 0, height: 0},
             revealTimerId: 0,
             hideDelayId: 0,
@@ -317,6 +319,8 @@ export class IslandVisibilityController {
             if (entry.actor) {
                 entry.actor.remove_all_transitions();
                 entry.actor.translation_y = 0;
+                entry.actor.scale_x = 1;
+                entry.actor.scale_y = 1;
                 entry.actor.opacity = 255;
                 entry.actor.reactive = true;
             }
@@ -512,21 +516,30 @@ export class IslandVisibilityController {
         const islandHeight = entry.rect.height > 0
             ? entry.rect.height
             : this._settings.get_int('island-height');
-        const slideDist = Math.round(islandHeight + bottomMargin + 16);
+        const slideDist = Math.round(islandHeight + bottomMargin + 6);
+
+        // Anchor transforms to the bottom center so the notch rises smoothly out of the screen edge
+        actor.set_pivot_point(0.5, 1.0);
 
         if (entry.hidden === hide) {
+            // Never kill an active smooth transition mid-flight
+            if (entry.animating)
+                return;
+
             if (!hide && (!actor.visible || actor.opacity < 255 || Math.abs(actor.translation_y) > 0.5)) {
-                actor.remove_all_transitions();
                 raiseAboveWindows(actor);
                 actor.show();
                 actor.reactive = true;
                 actor.translation_y = 0;
+                actor.scale_x = 1;
+                actor.scale_y = 1;
                 actor.opacity = 255;
             }
             return;
         }
 
         entry.hidden = hide;
+        entry.animating = true;
         actor.remove_all_transitions();
 
         if (hide) {
@@ -534,13 +547,18 @@ export class IslandVisibilityController {
             actor.reactive = false;
             actor.ease({
                 translation_y: slideDist,
+                scale_x: 0.96,
+                scale_y: 0.92,
                 opacity: 0,
-                duration: ANIMATION_DURATION,
-                mode: Clutter.AnimationMode.EASE_IN_QUAD,
-                onStopped: () => {
+                duration: HIDE_DURATION,
+                mode: Clutter.AnimationMode.EASE_IN_CUBIC,
+                onStopped: finished => {
                     if (entry.hidden && entry.actor) {
-                        entry.actor.opacity = 0;
-                        entry.actor.hide();
+                        entry.animating = false;
+                        if (finished) {
+                            entry.actor.opacity = 0;
+                            entry.actor.hide();
+                        }
                     }
                 },
             });
@@ -549,17 +567,25 @@ export class IslandVisibilityController {
             actor.show();
             actor.reactive = true;
             entry.onShow?.();
-            if (actor.opacity === 0 && Math.abs(actor.translation_y) < 1)
+            if (actor.opacity === 0 && Math.abs(actor.translation_y) < 1) {
                 actor.translation_y = slideDist;
+                actor.scale_x = 0.96;
+                actor.scale_y = 0.92;
+            }
 
             actor.ease({
                 translation_y: 0,
+                scale_x: 1,
+                scale_y: 1,
                 opacity: 255,
-                duration: ANIMATION_DURATION,
-                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                duration: OPEN_DURATION,
+                mode: Clutter.AnimationMode.EASE_OUT_QUINT,
                 onStopped: () => {
                     if (!entry.hidden && entry.actor) {
+                        entry.animating = false;
                         entry.actor.translation_y = 0;
+                        entry.actor.scale_x = 1;
+                        entry.actor.scale_y = 1;
                         entry.actor.opacity = 255;
                         entry.actor.show();
                         entry.actor.reactive = true;
@@ -568,6 +594,46 @@ export class IslandVisibilityController {
                 },
             });
         }
+    }
+
+    playEntrance(id) {
+        const entry = this._islands.get(id);
+        const actor = entry?.actor;
+        if (!entry || !actor || !entry.enabled || entry.hidden)
+            return;
+
+        const bottomMargin = this._settings.get_int('bottom-margin');
+        const islandHeight = entry.rect.height > 0
+            ? entry.rect.height
+            : this._settings.get_int('island-height');
+        const slideDist = Math.round(islandHeight + bottomMargin + 6);
+
+        actor.remove_all_transitions();
+        actor.set_pivot_point(0.5, 1.0);
+        actor.translation_y = slideDist;
+        actor.scale_x = 0.96;
+        actor.scale_y = 0.92;
+        actor.opacity = 0;
+        actor.show();
+        entry.animating = true;
+
+        actor.ease({
+            translation_y: 0,
+            scale_x: 1,
+            scale_y: 1,
+            opacity: 255,
+            duration: OPEN_DURATION + 60,
+            mode: Clutter.AnimationMode.EASE_OUT_QUINT,
+            onStopped: () => {
+                if (!entry.hidden && entry.actor) {
+                    entry.animating = false;
+                    entry.actor.translation_y = 0;
+                    entry.actor.scale_x = 1;
+                    entry.actor.scale_y = 1;
+                    entry.actor.opacity = 255;
+                }
+            },
+        });
     }
 
     _triggerReveal(entry) {

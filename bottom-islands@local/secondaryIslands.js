@@ -44,6 +44,7 @@ export class SecondaryMonitorSet {
         this.applyLayout();
         this.applyStyles();
         this.schedulePosition();
+        this._visibilityController?.playEntrance('notch');
     }
 
     _createNotch() {
