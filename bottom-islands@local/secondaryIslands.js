@@ -7,6 +7,10 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {CenterAppDock} from './appDock.js';
 import {IslandVisibilityController, raiseAboveWindows} from './islandVisibility.js';
+import {createNotchEar, updateNotchEar} from './notchShape.js';
+
+const NOTCH_BG_RGB = [28 / 255, 28 / 255, 32 / 255];
+const NOTCH_BORDER_ALPHA = 0.16;
 
 export class SecondaryMonitorSet {
     constructor(settings, monitorIndex, unredirectCoordinator, onOpenPrimaryMenu = null) {
@@ -14,36 +18,64 @@ export class SecondaryMonitorSet {
         this._monitorIndex = monitorIndex;
         this._unredirect = unredirectCoordinator;
         this._onOpenPrimaryMenu = onOpenPrimaryMenu;
-        this._lastSizes = new Map();
+        this._lastSize = null;
         this._positionIdleId = 0;
 
-        this._leftIsland = null;
+        this._notchRow = null;
+        this._leftEar = null;
+        this._notchBody = null;
+        this._rightEar = null;
+
+        this._leftSection = null;
         this._workspacesBox = null;
-        this._rightIsland = null;
+        this._leftDivider = null;
+        this._centerDock = null;
+        this._rightDivider = null;
+        this._rightSection = null;
         this._clockBtn = null;
         this._clockLabel = null;
-        this._qsBtn = null;
         this._rightSeparator = null;
-        this._centerDock = null;
+        this._qsBtn = null;
+
         this._visibilityController = null;
 
-        this._createIslands();
+        this._createNotch();
         this._setupVisibilityController();
         this.applyLayout();
         this.applyStyles();
         this.schedulePosition();
     }
 
-    _createIslands() {
-        // Left island: synced workspace dots + click toggles Overview + scroll switches workspaces
-        this._leftIsland = new St.BoxLayout({
-            name: `bottomIslandLeft_${this._monitorIndex}`,
-            style_class: 'bottom-island bottom-island-left',
-            reactive: true,
-            track_hover: true,
-            y_align: Clutter.ActorAlign.CENTER,
+    _createNotch() {
+        this._notchRow = new St.BoxLayout({
+            name: `bottomNotch_${this._monitorIndex}`,
+            style_class: 'bottom-notch-row',
+            reactive: false,
+            y_align: Clutter.ActorAlign.END,
         });
 
+        this._leftEar = createNotchEar('left', 14);
+        this._rightEar = createNotchEar('right', 14);
+
+        this._notchBody = new St.BoxLayout({
+            name: `bottomNotchBody_${this._monitorIndex}`,
+            style_class: 'bottom-notch-body',
+            reactive: true,
+            track_hover: true,
+            y_align: Clutter.ActorAlign.FILL,
+            y_expand: true,
+        });
+
+        this._notchRow.add_child(this._leftEar);
+        this._notchRow.add_child(this._notchBody);
+        this._notchRow.add_child(this._rightEar);
+
+        // Left section: synced workspace dots + click toggles Overview + scroll switches workspaces
+        this._leftSection = new St.BoxLayout({
+            style_class: 'bottom-notch-section bottom-notch-left',
+            y_align: Clutter.ActorAlign.FILL,
+            y_expand: true,
+        });
         const activitiesBtn = new St.Button({
             style_class: 'panel-button',
             reactive: true,
@@ -60,7 +92,7 @@ export class SecondaryMonitorSet {
         activitiesBtn.connect('clicked', () => Main.overview.toggle());
         activitiesBtn.connect('scroll-event', (_actor, event) =>
             Main.wm.handleWorkspaceScroll(event));
-        this._leftIsland.add_child(activitiesBtn);
+        this._leftSection.add_child(activitiesBtn);
 
         global.workspace_manager.connectObject(
             'notify::n-workspaces', () => this._rebuildWorkspaceDots(),
@@ -69,13 +101,32 @@ export class SecondaryMonitorSet {
         );
         this._rebuildWorkspaceDots();
 
-        // Right island: live synced clock + Control Center trigger
-        this._rightIsland = new St.BoxLayout({
-            name: `bottomIslandRight_${this._monitorIndex}`,
-            style_class: 'bottom-island bottom-island-right',
-            reactive: true,
-            track_hover: true,
-            y_align: Clutter.ActorAlign.CENTER,
+        this._leftDivider = new St.Widget({
+            style_class: 'bottom-notch-divider',
+            y_expand: true,
+        });
+        this._rightDivider = new St.Widget({
+            style_class: 'bottom-notch-divider',
+            y_expand: true,
+        });
+
+        // Center section: embedded apps dock scoped to this monitor
+        this._centerDock = new CenterAppDock(
+            this._settings,
+            () => this.schedulePosition(),
+            () => this._visibilityController?.scheduleEvaluate(),
+            {
+                monitorIndex: this._monitorIndex,
+                scopeGeometriesToMonitor: true,
+            }
+        );
+        this._centerDock.setFallbackGeometryActor(this._notchBody);
+
+        // Right section: synced clock + Control Center trigger
+        this._rightSection = new St.BoxLayout({
+            style_class: 'bottom-notch-section bottom-notch-right',
+            y_align: Clutter.ActorAlign.FILL,
+            y_expand: true,
         });
 
         this._clockBtn = new St.Button({
@@ -132,25 +183,11 @@ export class SecondaryMonitorSet {
                 Main.panel?.toggleQuickSettings?.();
         });
 
-        // Center island: full integrated apps dock scoped to this monitor
-        this._centerDock = new CenterAppDock(
-            this._settings,
-            () => this.schedulePosition(),
-            () => this._visibilityController?.scheduleEvaluate(),
-            {
-                monitorIndex: this._monitorIndex,
-                scopeGeometriesToMonitor: true,
-            }
+        this._notchRow.connectObject(
+            'notify::width', () => this.schedulePosition(),
+            'notify::height', () => this.schedulePosition(),
+            this
         );
-        this._centerDock.setFallbackGeometryActor(this._leftIsland);
-
-        for (const island of [this._leftIsland, this._centerDock.actor, this._rightIsland]) {
-            island.connectObject(
-                'notify::width', () => this.schedulePosition(),
-                'notify::height', () => this.schedulePosition(),
-                this
-            );
-        }
     }
 
     _rebuildWorkspaceDots() {
@@ -188,51 +225,14 @@ export class SecondaryMonitorSet {
         );
 
         this._visibilityController.registerIsland(
-            'left',
-            this._leftIsland,
-            () => false,
-            {onShow: () => this.schedulePosition()}
-        );
-
-        this._visibilityController.registerIsland(
-            'center',
-            this._centerDock.actor,
+            'notch',
+            this._notchRow,
             () => Boolean(this._centerDock?.hasOpenMenu()),
             {
                 onHide: () => this._centerDock?.onBeforeHide(),
                 onShow: () => this.schedulePosition(),
             }
         );
-
-        this._visibilityController.registerIsland(
-            'right',
-            this._rightIsland,
-            () => false,
-            {onShow: () => this.schedulePosition()}
-        );
-    }
-
-    _syncIslandChrome(id, island, enabled) {
-        if (!island)
-            return;
-
-        if (enabled) {
-            if (!island.get_parent()) {
-                Main.layoutManager.addTopChrome(island, {
-                    affectsStruts: false,
-                    trackFullscreen: false,
-                });
-                raiseAboveWindows(island);
-            }
-            if (!this._visibilityController?.isIslandHidden(id))
-                island.show();
-        } else {
-            if (island.get_parent())
-                Main.layoutManager.removeChrome(island);
-            island.hide();
-        }
-
-        this._visibilityController?.setIslandEnabled(id, enabled);
     }
 
     applyLayout() {
@@ -240,52 +240,111 @@ export class SecondaryMonitorSet {
         const showCenter = this._settings.get_boolean('show-center-island');
         const showRight = this._settings.get_boolean('show-right-island');
         const swapRight = this._settings.get_boolean('swap-right-order');
+        const anyVisible = showLeft || showCenter || showRight;
 
-        this._syncIslandChrome('left', this._leftIsland, showLeft);
-        this._syncIslandChrome('center', this._centerDock?.actor, showCenter);
-
+        // Rebuild right section order cleanly
         for (const child of [this._clockBtn, this._rightSeparator, this._qsBtn]) {
             if (child?.get_parent())
                 child.get_parent().remove_child(child);
         }
-
         if (showRight) {
             if (swapRight) {
-                this._rightIsland.add_child(this._qsBtn);
-                this._rightIsland.add_child(this._rightSeparator);
-                this._rightIsland.add_child(this._clockBtn);
+                this._rightSection.add_child(this._qsBtn);
+                this._rightSection.add_child(this._rightSeparator);
+                this._rightSection.add_child(this._clockBtn);
             } else {
-                this._rightIsland.add_child(this._clockBtn);
-                this._rightIsland.add_child(this._rightSeparator);
-                this._rightIsland.add_child(this._qsBtn);
+                this._rightSection.add_child(this._clockBtn);
+                this._rightSection.add_child(this._rightSeparator);
+                this._rightSection.add_child(this._qsBtn);
             }
         }
-        this._syncIslandChrome('right', this._rightIsland, showRight);
+
+        // Rebuild notch body order with dividers only between visible sections
+        for (const part of [
+            this._leftSection,
+            this._leftDivider,
+            this._centerDock?.actor,
+            this._rightDivider,
+            this._rightSection,
+        ]) {
+            if (part?.get_parent())
+                part.get_parent().remove_child(part);
+        }
+
+        if (showLeft)
+            this._notchBody.add_child(this._leftSection);
+        if (showLeft && (showCenter || showRight))
+            this._notchBody.add_child(this._leftDivider);
+        if (showCenter && this._centerDock?.actor)
+            this._notchBody.add_child(this._centerDock.actor);
+        if (showCenter && showRight)
+            this._notchBody.add_child(this._rightDivider);
+        if (showRight)
+            this._notchBody.add_child(this._rightSection);
+
+        if (anyVisible) {
+            if (!this._notchRow.get_parent()) {
+                Main.layoutManager.addTopChrome(this._notchRow, {
+                    affectsStruts: false,
+                    trackFullscreen: false,
+                });
+                raiseAboveWindows(this._notchRow);
+            }
+            if (!this._visibilityController?.isIslandHidden('notch'))
+                this._notchRow.show();
+        } else {
+            if (this._notchRow.get_parent())
+                Main.layoutManager.removeChrome(this._notchRow);
+            this._notchRow.hide();
+        }
+
+        this._visibilityController?.setIslandEnabled('notch', anyVisible);
     }
 
     applyStyles() {
         const height = this._settings.get_int('island-height');
         const radius = this._settings.get_int('border-radius');
         const clampedRadius = Math.min(radius, Math.floor(height / 2));
+        const bottomMargin = this._settings.get_int('bottom-margin');
         const opacity = this._settings.get_int('background-opacity') / 100.0;
         const showBorder = this._settings.get_boolean('show-border');
+        const isFlushNotch = bottomMargin === 0;
 
-        const borderRule = showBorder
-            ? 'border: 1px solid rgba(255, 255, 255, 0.18);'
-            : 'border: 1px solid transparent;';
+        const borderColor = showBorder
+            ? `rgba(255, 255, 255, ${NOTCH_BORDER_ALPHA})`
+            : 'transparent';
+        const bgRule = `background-color: rgba(28, 28, 32, ${opacity.toFixed(2)});`;
 
-        const inlineStyle = [
-            `border-radius: ${clampedRadius}px;`,
-            `background-color: rgba(28, 28, 32, ${opacity.toFixed(2)});`,
-            borderRule,
-        ].join(' ');
+        this._notchRow.set_height(height);
+        this._notchBody.set_height(height);
 
-        for (const island of [this._leftIsland, this._centerDock?.actor, this._rightIsland]) {
-            if (!island)
-                continue;
-            island.set_height(height);
-            island.set_style(inlineStyle);
+        if (isFlushNotch) {
+            const flareSize = clampedRadius > 0
+                ? Math.min(18, Math.max(8, Math.round(clampedRadius * 0.7)))
+                : 0;
+            this._notchBody.set_style([
+                `border-radius: ${clampedRadius}px ${clampedRadius}px 0 0;`,
+                bgRule,
+                `border-top: 1px solid ${borderColor};`,
+                `border-left: 1px solid ${borderColor};`,
+                `border-right: 1px solid ${borderColor};`,
+                'border-bottom: none;',
+            ].join(' '));
+
+            const rgbaFill = [NOTCH_BG_RGB[0], NOTCH_BG_RGB[1], NOTCH_BG_RGB[2], opacity];
+            const rgbaBorder = [1, 1, 1, showBorder ? NOTCH_BORDER_ALPHA : 0];
+            updateNotchEar(this._leftEar, flareSize, rgbaFill, showBorder, rgbaBorder);
+            updateNotchEar(this._rightEar, flareSize, rgbaFill, showBorder, rgbaBorder);
+        } else {
+            this._notchBody.set_style([
+                `border-radius: ${clampedRadius}px;`,
+                bgRule,
+                `border: 1px solid ${borderColor};`,
+            ].join(' '));
+            updateNotchEar(this._leftEar, 0, [0, 0, 0, 0], false, [0, 0, 0, 0]);
+            updateNotchEar(this._rightEar, 0, [0, 0, 0, 0], false, [0, 0, 0, 0]);
         }
+
         this._centerDock?.syncButtonRadii();
     }
 
@@ -315,112 +374,81 @@ export class SecondaryMonitorSet {
 
         this._positionIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             this._positionIdleId = 0;
-            this._positionIslands();
+            this._positionNotch();
             return GLib.SOURCE_REMOVE;
         });
     }
 
-    _measureActor(id, actor, fallbackHeight) {
-        if (actor.visible) {
-            const [, natW] = actor.get_preferred_width(-1);
-            const [, natH] = actor.get_preferred_height(-1);
-            const w = natW > 0 ? natW : actor.width;
-            const h = natH > 0 ? natH : (actor.height > 0 ? actor.height : fallbackHeight);
-            if (w > 0 && h > 0) {
-                this._lastSizes.set(id, [w, h]);
-                return [w, h];
-            }
-        }
-
-        const cached = this._lastSizes?.get(id);
-        if (cached)
-            return cached;
-
-        return [actor.width > 0 ? actor.width : 80, actor.height > 0 ? actor.height : fallbackHeight];
+    _measureWidth(actor, fallback = 60) {
+        if (!actor || !actor.visible)
+            return 0;
+        const [, natW] = actor.get_preferred_width(-1);
+        return natW > 0 ? natW : (actor.width > 0 ? actor.width : fallback);
     }
 
-    _setPosIfChanged(actor, x, y) {
-        const rx = Math.round(x);
-        const ry = Math.round(y);
-        if (Math.round(actor.x) !== rx || Math.round(actor.y) !== ry)
-            actor.set_position(rx, ry);
-    }
-
-    _positionIslands() {
+    _positionNotch() {
         const monitors = Main.layoutManager?.monitors;
         const monitor = monitors?.[this._monitorIndex];
-        if (!monitor)
+        if (!monitor || !this._notchRow)
             return;
 
         const bottomMargin = this._settings.get_int('bottom-margin');
-        const sideMargin = this._settings.get_int('side-margin');
-        const gap = this._settings.get_int('island-gap');
+        const sideMargin = Math.min(this._settings.get_int('side-margin'), 120);
         const unifiedHeight = this._settings.get_int('island-height');
+        const radius = Math.min(this._settings.get_int('border-radius'), Math.floor(unifiedHeight / 2));
+        const isFlushNotch = bottomMargin === 0;
+        const flareSize = (isFlushNotch && radius > 0)
+            ? Math.min(18, Math.max(8, Math.round(radius * 0.7)))
+            : 0;
 
-        const showLeft = this._settings.get_boolean('show-left-island') && Boolean(this._leftIsland);
-        const showRight = this._settings.get_boolean('show-right-island') && Boolean(this._rightIsland);
-        const centerActor = this._centerDock?.actor;
-        const showCenter = this._settings.get_boolean('show-center-island') && Boolean(centerActor);
+        const showLeft = this._settings.get_boolean('show-left-island');
+        const showCenter = this._settings.get_boolean('show-center-island') && Boolean(this._centerDock?.actor);
+        const showRight = this._settings.get_boolean('show-right-island');
 
-        const [leftW, leftH] = showLeft
-            ? this._measureActor('left', this._leftIsland, unifiedHeight)
-            : [0, unifiedHeight];
-        const [rightW, rightH] = showRight
-            ? this._measureActor('right', this._rightIsland, unifiedHeight)
-            : [0, unifiedHeight];
+        if (!showLeft && !showCenter && !showRight)
+            return;
 
-        const minCenterReserve = showCenter ? 160 : 0;
-        const gapCount = (showLeft && showCenter ? 1 : 0) + (showRight && showCenter ? 1 : 0) +
-            (showLeft && showRight && !showCenter ? 1 : 0);
-        const maxSafeSideMargin = Math.max(
-            0,
-            Math.floor((monitor.width - leftW - rightW - minCenterReserve - gap * gapCount) / 2)
-        );
-        const effectiveSideMargin = Math.min(sideMargin, maxSafeSideMargin);
-
-        let leftRightEdge = monitor.x + effectiveSideMargin;
-        let rightLeftEdge = monitor.x + monitor.width - effectiveSideMargin;
-
-        if (showLeft) {
-            const x = monitor.x + effectiveSideMargin;
-            const y = monitor.y + monitor.height - leftH - bottomMargin;
-            this._setPosIfChanged(this._leftIsland, x, y);
-            this._visibilityController?.updateIslandRect('left', x, y, leftW, leftH);
-            leftRightEdge = x + leftW + gap;
-        }
-
-        if (showRight) {
-            const x = monitor.x + monitor.width - rightW - effectiveSideMargin;
-            const y = monitor.y + monitor.height - rightH - bottomMargin;
-            this._setPosIfChanged(this._rightIsland, x, y);
-            this._visibilityController?.updateIslandRect('right', x, y, rightW, rightH);
-            rightLeftEdge = x - gap;
-        }
+        const leftW = showLeft ? this._measureWidth(this._leftSection, 52) : 0;
+        const rightW = showRight ? this._measureWidth(this._rightSection, 110) : 0;
+        const dividerW =
+            (showLeft && (showCenter || showRight) ? 14 : 0) +
+            (showCenter && showRight ? 14 : 0);
+        const bodyPadding = 28;
+        const flareTotal = flareSize * 2;
 
         if (showCenter) {
-            const availableWidth = Math.max(120, rightLeftEdge - leftRightEdge);
-            this._centerDock.setAvailableWidth(availableWidth);
-
-            let rawW, h;
-            if (centerActor.visible) {
-                [rawW, h] = this._measureActor('center', centerActor, unifiedHeight);
-            } else {
-                rawW = this._centerDock.estimateWidth();
-                h = unifiedHeight;
-                this._lastSizes.set('center', [rawW, h]);
-            }
-
-            const w = Math.min(rawW, availableWidth);
-            const idealX = monitor.x + (monitor.width - w) / 2;
-            const maxX = Math.max(leftRightEdge, rightLeftEdge - w);
-            const clampedX = Math.max(leftRightEdge, Math.min(idealX, maxX));
-            const y = monitor.y + monitor.height - h - bottomMargin;
-
-            this._setPosIfChanged(centerActor, clampedX, y);
-            this._centerDock.setRestRect(clampedX, y, w, h);
-            this._visibilityController?.updateIslandRect('center', clampedX, y, w, h);
+            const availCenter = Math.max(
+                120,
+                monitor.width - sideMargin * 2 - flareTotal - leftW - rightW - dividerW - bodyPadding
+            );
+            this._centerDock.setAvailableWidth(availCenter);
         }
 
+        let notchW = 0;
+        let notchH = unifiedHeight;
+        if (this._notchRow.visible) {
+            const [, natW] = this._notchRow.get_preferred_width(-1);
+            const [, natH] = this._notchRow.get_preferred_height(-1);
+            notchW = natW > 0 ? natW : this._notchRow.width;
+            notchH = natH > 0 ? natH : unifiedHeight;
+            if (notchW > 0)
+                this._lastSize = [notchW, notchH];
+        } else {
+            const estCenterW = showCenter ? this._centerDock.estimateWidth() : 0;
+            notchW = flareTotal + bodyPadding + leftW + rightW + dividerW + estCenterW;
+            notchH = unifiedHeight;
+            this._lastSize = [notchW, notchH];
+        }
+
+        notchW = Math.min(notchW, monitor.width);
+        const x = Math.round(monitor.x + (monitor.width - notchW) / 2);
+        const y = Math.round(monitor.y + monitor.height - notchH - bottomMargin);
+
+        if (Math.round(this._notchRow.x) !== x || Math.round(this._notchRow.y) !== y)
+            this._notchRow.set_position(x, y);
+
+        this._visibilityController?.updateIslandRect('notch', x, y, notchW, notchH);
+        this._centerDock?.setRestRect(x + flareSize, y, Math.max(80, notchW - flareTotal), notchH);
         this._centerDock?.scheduleIconGeometriesUpdate();
     }
 
@@ -437,32 +465,43 @@ export class SecondaryMonitorSet {
         this._visibilityController = null;
 
         if (this._centerDock) {
-            this._centerDock.actor?.disconnectObject(this);
             this._centerDock.destroy();
             this._centerDock = null;
         }
 
-        for (const orphan of [this._clockBtn, this._rightSeparator, this._qsBtn]) {
+        for (const orphan of [
+            this._leftSection,
+            this._leftDivider,
+            this._rightDivider,
+            this._rightSection,
+            this._clockBtn,
+            this._rightSeparator,
+            this._qsBtn,
+        ]) {
             if (orphan && !orphan.get_parent())
                 orphan.destroy();
         }
 
-        for (const island of [this._leftIsland, this._rightIsland]) {
-            if (!island)
-                continue;
-            island.disconnectObject(this);
-            if (island.get_parent())
-                Main.layoutManager.removeChrome(island);
-            island.destroy();
+        if (this._notchRow) {
+            this._notchRow.disconnectObject(this);
+            if (this._notchRow.get_parent())
+                Main.layoutManager.removeChrome(this._notchRow);
+            this._notchRow.destroy();
         }
 
-        this._leftIsland = null;
+        this._notchRow = null;
+        this._leftEar = null;
+        this._notchBody = null;
+        this._rightEar = null;
+        this._leftSection = null;
         this._workspacesBox = null;
-        this._rightIsland = null;
+        this._leftDivider = null;
+        this._rightDivider = null;
+        this._rightSection = null;
         this._clockBtn = null;
         this._clockLabel = null;
-        this._qsBtn = null;
         this._rightSeparator = null;
-        this._lastSizes = null;
+        this._qsBtn = null;
+        this._lastSize = null;
     }
 }

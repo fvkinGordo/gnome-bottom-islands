@@ -15,7 +15,7 @@ import {raisePopupAboveIslands} from './islandVisibility.js';
 const MIN_ICON_SIZE = 20;
 const BUTTON_HPADDING = 10;
 const APPS_SPACING = 4;
-const ISLAND_HPADDING = 20;
+const ISLAND_HPADDING = 4;
 const SEPARATOR_WIDTH = 12;
 const SCROLL_BTNS_WIDTH = 44;
 const SCROLL_STEP_PX = 140;
@@ -57,11 +57,12 @@ export class CenterAppDock {
         this._lastDragEndUs = 0;
 
         this.actor = new St.BoxLayout({
-            name: `bottomIslandCenter_${this._monitorIndex}`,
-            style_class: 'bottom-island bottom-island-center',
+            name: `bottomNotchCenter_${this._monitorIndex}`,
+            style_class: 'bottom-notch-section bottom-notch-center',
             reactive: true,
             track_hover: true,
-            y_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.FILL,
+            y_expand: true,
         });
 
         this._scrollLeftBtn = this._createScrollButton('pan-start-symbolic', -SCROLL_STEP_PX);
@@ -226,8 +227,11 @@ export class CenterAppDock {
         this._menuManager = null;
 
         if (this.actor) {
-            if (this.actor.get_parent())
+            const parent = this.actor.get_parent();
+            if (parent === Main.uiGroup)
                 Main.layoutManager.removeChrome(this.actor);
+            else if (parent)
+                parent.remove_child(this.actor);
             this.actor.destroy();
             this.actor = null;
         }
@@ -243,8 +247,8 @@ export class CenterAppDock {
             this._settings.get_int('border-radius'),
             Math.floor(height / 2)
         );
-        // Concentric rounded-rectangle corners matching macOS Dock geometry (e.g. 16px outer -> 10px inner)
-        return Math.max(4, outerRadius - 6);
+        // Concentric rounded-rectangle corners matching the notch top radius (e.g. 20px outer -> 12px inner)
+        return Math.max(4, outerRadius - 8);
     }
 
     syncButtonRadii() {

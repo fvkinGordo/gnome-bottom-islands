@@ -22,8 +22,8 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
 
         // --- General / Islands ---
         const generalGroup = new Adw.PreferencesGroup({
-            title: 'Islas, colisión y barra superior',
-            description: 'Controlá los 3 docks unificados y su ocultado inteligente. Al modificar ajustes se muestran en vivo automáticamente.',
+            title: 'Notch unificado, colisión y barra superior',
+            description: 'Las 3 secciones viven juntas en un notch que sube desde el borde inferior. Al mover ajustes se muestra en vivo automáticamente.',
         });
         page.add(generalGroup);
 
@@ -32,32 +32,32 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
             'Esconde el panel superior nativo para liberar espacio arriba.');
 
         this._addSwitchRow(generalGroup, settings, 'show-left-island',
-            'Isla izquierda (Escritorios)',
+            'Sección izquierda (Escritorios)',
             'Indicador de espacios de trabajo y botón de Actividades.');
 
         this._addSwitchRow(generalGroup, settings, 'show-center-island',
-            'Isla central (Apps)',
-            'Dock integrado con favoritos, arrastrar y soltar, apps abiertas y anti-superposición.');
+            'Sección central (Apps)',
+            'Dock integrado con favoritos, arrastrar y soltar, apps abiertas y anti-desbordamiento.');
 
         this._addSwitchRow(generalGroup, settings, 'show-right-island',
-            'Isla derecha (Hora y Centro de control)',
+            'Sección derecha (Hora y Centro de control)',
             'Reloj, notificaciones, indicadores y centro de control.');
 
         this._addSwitchRow(generalGroup, settings, 'show-tray-icons',
             'Mostrar íconos de bandeja del sistema',
-            'Incluye íconos de apps en segundo plano (Discord, Steam, OBS, AppIndicator) en la isla derecha.');
+            'Incluye íconos de apps en segundo plano (Discord, Steam, OBS, AppIndicator) dentro del notch.');
 
         this._addSwitchRow(generalGroup, settings, 'intellihide',
-            'Colisión individual con ventanas (Intellihide)',
-            'Cada isla se oculta sola si una ventana la toca y aparece al llevar el mouse a su borde inferior.');
+            'Ocultar al tocar ventanas (Intellihide)',
+            'El notch baja automáticamente si una ventana lo tapa y sube al llevar el mouse al borde inferior.');
 
         this._addSwitchRow(generalGroup, settings, 'hide-in-fullscreen',
             'Ocultar en pantalla completa',
-            'Esconde las 3 islas cuando hay videos o juegos en pantalla completa.');
+            'Esconde el notch cuando hay videos o juegos en pantalla completa.');
 
         this._addSwitchRow(generalGroup, settings, 'reveal-in-fullscreen',
             'Revelar con el mouse en pantalla completa',
-            'Muestra individualmente cada isla al acercar el mouse a su zona del borde inferior.');
+            'Hace subir el notch al acercar el mouse al borde inferior.');
 
         this._addSpinRow(generalGroup, settings, 'trigger-height',
             'Sensibilidad del borde inferior (px)',
@@ -132,50 +132,45 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
 
         // --- Position & Size ---
         const positionGroup = new Adw.PreferencesGroup({
-            title: 'Posición y dimensiones unificadas',
-            description: 'Las 3 islas comparten exactamente la misma altura exterior y curvatura.',
+            title: 'Posición y dimensiones del notch',
+            description: 'Margen inferior 0 = notch pegado al borde con orejas curvas estilo MacBook.',
         });
         page.add(positionGroup);
 
         this._addSpinRow(positionGroup, settings, 'island-height',
-            'Altura de las 3 islas (px)',
-            'Altura exterior exacta para izquierda, centro y derecha.',
+            'Altura del notch (px)',
+            'Altura exterior exacta del dock unificado.',
             36, 88, 2);
 
         this._addSpinRow(positionGroup, settings, 'bottom-margin',
             'Margen inferior (px)',
-            'Distancia desde el borde inferior de la pantalla.',
+            '0 = notch pegado al borde inferior con curvas cóncavas; mayor a 0 lo hace flotar.',
             0, 120, 1);
 
         this._addSpinRow(positionGroup, settings, 'side-margin',
-            'Margen lateral (px)',
-            'Separación de las islas laterales respecto a los bordes de la pantalla.',
+            'Margen lateral mínimo (px)',
+            'Espacio mínimo libre a los costados si abrís muchas apps.',
             0, 600, 2);
-
-        this._addSpinRow(positionGroup, settings, 'island-gap',
-            'Separación mínima entre islas (px)',
-            'Espacio garantizado entre el dock central y las islas izquierda/derecha.',
-            4, 80, 2);
 
         // --- Appearance ---
         const styleGroup = new Adw.PreferencesGroup({
-            title: 'Apariencia compartida',
+            title: 'Apariencia y curvas',
         });
         page.add(styleGroup);
 
         this._addSpinRow(styleGroup, settings, 'border-radius',
-            'Radio de bordes (px)',
-            'Curvatura de las esquinas en las 3 islas.',
+            'Radio de curvas superiores (px)',
+            '20px coincide exactamente con los modales/popups nativos de GNOME Shell.',
             0, 48, 1);
 
         this._addSpinRow(styleGroup, settings, 'background-opacity',
             'Opacidad del fondo (%)',
-            'Transparencia idéntica para las 3 islas.',
+            'Opacidad del fondo del notch y sus orejas curvas.',
             0, 100, 2);
 
         this._addSwitchRow(styleGroup, settings, 'show-border',
             'Mostrar borde sutil',
-            'Línea suave alrededor de las 3 islas para resaltar sobre cualquier fondo.');
+            'Línea fina siguiendo el contorno y las curvas del notch.');
     }
 
     _addSwitchRow(group, settings, key, title, subtitle) {

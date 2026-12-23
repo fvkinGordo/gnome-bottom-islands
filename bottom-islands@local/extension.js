@@ -12,7 +12,11 @@ import {
     raiseAboveWindows,
     raisePopupAboveIslands,
 } from './islandVisibility.js';
+import {createNotchEar, updateNotchEar} from './notchShape.js';
 import {SecondaryMonitorSet} from './secondaryIslands.js';
+
+const NOTCH_BG_RGB = [28 / 255, 28 / 255, 32 / 255];
+const NOTCH_BORDER_ALPHA = 0.16;
 
 const RIGHT_AUX_ROLES = ['screenRecording', 'screenSharing'];
 const RIGHT_MENU_ROLES = ['dateMenu', 'quickSettings', 'screenRecording', 'screenSharing'];
@@ -31,25 +35,31 @@ export default class BottomIslandsExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
         this._originals = new Map();
-        this._trayOriginals = new Map(); // container -> {indicator, parent, yAlign, yExpand, arrowSide}
+        this._trayOriginals = new Map();
         this._trayIdleIds = new Set();
-        this._lastSizes = new Map();
-        this._secondarySets = new Map(); // monitorIndex -> SecondaryMonitorSet
+        this._lastSize = null;
+        this._secondarySets = new Map();
         this._positionIdleId = 0;
         this._isRestoring = false;
 
         this._unredirect = new UnredirectCoordinator();
         this._mainMonitorIndex = this._resolveMainMonitorIndex();
 
-        this._leftIsland = null;
-        this._rightIsland = null;
+        this._notchRow = null;
+        this._leftEar = null;
+        this._notchBody = null;
+        this._rightEar = null;
+        this._leftSection = null;
+        this._leftDivider = null;
+        this._centerDock = null;
+        this._rightDivider = null;
+        this._rightSection = null;
         this._trayBox = null;
         this._traySeparator = null;
         this._rightSeparator = null;
-        this._centerDock = null;
         this._visibilityController = null;
 
-        this._createIslands();
+        this._createNotch();
         this._setupVisibilityController();
         this._applyLayout();
         this._applyStyles();
@@ -121,6 +131,8 @@ export default class BottomIslandsExtension extends Extension {
                 }
             },
             'changed::bottom-margin', () => {
+                this._applyStyles();
+                this._forEachSecondary(s => s.applyStyles());
                 this._pauseAllIntellihide();
                 this._scheduleAllPositions();
             },
@@ -206,7 +218,7 @@ export default class BottomIslandsExtension extends Extension {
 
         this._restoreAllTrayIndicators();
         this._restoreAllIndicators();
-        this._destroyIslands();
+        this._destroyNotch();
 
         this._unredirect?.destroy();
         this._unredirect = null;
@@ -220,7 +232,7 @@ export default class BottomIslandsExtension extends Extension {
         this._originals = null;
         this._trayOriginals = null;
         this._trayIdleIds = null;
-        this._lastSizes = null;
+        this._lastSize = null;
         this._settings = null;
         this._isRestoring = false;
     }
@@ -276,12 +288,11 @@ export default class BottomIslandsExtension extends Extension {
         if (!indicator?.menu)
             return;
 
-        // Ensure primary right island is visible & mapped even if hidden by Intellihide
-        this._visibilityController?.revealIsland('right');
-        if (this._rightIsland) {
-            this._rightIsland.show();
-            this._rightIsland.opacity = 255;
-            this._rightIsland.translation_y = 0;
+        this._visibilityController?.revealIsland('notch');
+        if (this._notchRow) {
+            this._notchRow.show();
+            this._notchRow.opacity = 255;
+            this._notchRow.translation_y = 0;
         }
 
         if (indicator.menu.isOpen) {
@@ -313,21 +324,50 @@ export default class BottomIslandsExtension extends Extension {
         this._forEachSecondary(s => s.schedulePosition());
     }
 
-    _createIslands() {
-        this._leftIsland = new St.BoxLayout({
-            name: 'bottomIslandLeft',
-            style_class: 'bottom-island bottom-island-left',
-            reactive: true,
-            track_hover: true,
-            y_align: Clutter.ActorAlign.CENTER,
+    _createNotch() {
+        this._notchRow = new St.BoxLayout({
+            name: 'bottomNotch',
+            style_class: 'bottom-notch-row',
+            reactive: false,
+            y_align: Clutter.ActorAlign.END,
         });
 
-        this._rightIsland = new St.BoxLayout({
-            name: 'bottomIslandRight',
-            style_class: 'bottom-island bottom-island-right',
+        this._leftEar = createNotchEar('left', 14);
+        this._rightEar = createNotchEar('right', 14);
+
+        this._notchBody = new St.BoxLayout({
+            name: 'bottomNotchBody',
+            style_class: 'bottom-notch-body',
             reactive: true,
             track_hover: true,
-            y_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.FILL,
+            y_expand: true,
+        });
+
+        this._notchRow.add_child(this._leftEar);
+        this._notchRow.add_child(this._notchBody);
+        this._notchRow.add_child(this._rightEar);
+
+        this._leftSection = new St.BoxLayout({
+            style_class: 'bottom-notch-section bottom-notch-left',
+            y_align: Clutter.ActorAlign.FILL,
+            y_expand: true,
+        });
+
+        this._leftDivider = new St.Widget({
+            style_class: 'bottom-notch-divider',
+            y_expand: true,
+        });
+
+        this._rightDivider = new St.Widget({
+            style_class: 'bottom-notch-divider',
+            y_expand: true,
+        });
+
+        this._rightSection = new St.BoxLayout({
+            style_class: 'bottom-notch-section bottom-notch-right',
+            y_align: Clutter.ActorAlign.FILL,
+            y_expand: true,
         });
 
         this._trayBox = new St.BoxLayout({
@@ -358,15 +398,13 @@ export default class BottomIslandsExtension extends Extension {
                 scopeGeometriesToMonitor: isAllMode,
             }
         );
-        this._centerDock.setFallbackGeometryActor(this._leftIsland);
+        this._centerDock.setFallbackGeometryActor(this._notchBody);
 
-        for (const island of [this._leftIsland, this._centerDock.actor, this._rightIsland]) {
-            island.connectObject(
-                'notify::width', () => this._schedulePosition(),
-                'notify::height', () => this._schedulePosition(),
-                this
-            );
-        }
+        this._notchRow.connectObject(
+            'notify::width', () => this._schedulePosition(),
+            'notify::height', () => this._schedulePosition(),
+            this
+        );
     }
 
     _setupVisibilityController() {
@@ -377,31 +415,20 @@ export default class BottomIslandsExtension extends Extension {
         );
 
         this._visibilityController.registerIsland(
-            'left',
-            this._leftIsland,
-            () => false,
-            {onShow: () => this._schedulePosition()}
-        );
-
-        this._visibilityController.registerIsland(
-            'center',
-            this._centerDock.actor,
-            () => Boolean(this._centerDock?.hasOpenMenu()),
+            'notch',
+            this._notchRow,
+            () => this._hasAnyMenuOpen(),
             {
                 onHide: () => this._centerDock?.onBeforeHide(),
                 onShow: () => this._schedulePosition(),
             }
         );
-
-        this._visibilityController.registerIsland(
-            'right',
-            this._rightIsland,
-            () => this._hasRightMenuOpen(),
-            {onShow: () => this._schedulePosition()}
-        );
     }
 
-    _hasRightMenuOpen() {
+    _hasAnyMenuOpen() {
+        if (this._centerDock?.hasOpenMenu())
+            return true;
+
         if (RIGHT_MENU_ROLES.some(role => Boolean(Main.panel?.statusArea?.[role]?.menu?.isOpen)))
             return true;
 
@@ -595,54 +622,43 @@ export default class BottomIslandsExtension extends Extension {
         this._traySeparator.visible = anyVisible;
     }
 
-    _destroyIslands() {
-        for (const orphan of [this._trayBox, this._traySeparator, this._rightSeparator]) {
-            if (orphan && !orphan.get_parent())
-                orphan.destroy();
-        }
-
+    _destroyNotch() {
         if (this._centerDock) {
-            this._centerDock.actor?.disconnectObject(this);
             this._centerDock.destroy();
             this._centerDock = null;
         }
 
-        for (const island of [this._leftIsland, this._rightIsland]) {
-            if (!island)
-                continue;
-            island.disconnectObject(this);
-            if (island.get_parent())
-                Main.layoutManager.removeChrome(island);
-            island.destroy();
+        for (const orphan of [
+            this._leftSection,
+            this._leftDivider,
+            this._rightDivider,
+            this._rightSection,
+            this._trayBox,
+            this._traySeparator,
+            this._rightSeparator,
+        ]) {
+            if (orphan && !orphan.get_parent())
+                orphan.destroy();
         }
-        this._leftIsland = null;
-        this._rightIsland = null;
+
+        if (this._notchRow) {
+            this._notchRow.disconnectObject(this);
+            if (this._notchRow.get_parent())
+                Main.layoutManager.removeChrome(this._notchRow);
+            this._notchRow.destroy();
+        }
+
+        this._notchRow = null;
+        this._leftEar = null;
+        this._notchBody = null;
+        this._rightEar = null;
+        this._leftSection = null;
+        this._leftDivider = null;
+        this._rightDivider = null;
+        this._rightSection = null;
         this._trayBox = null;
         this._traySeparator = null;
         this._rightSeparator = null;
-    }
-
-    _syncIslandChrome(id, island, enabled) {
-        if (!island)
-            return;
-
-        if (enabled) {
-            if (!island.get_parent()) {
-                Main.layoutManager.addTopChrome(island, {
-                    affectsStruts: false,
-                    trackFullscreen: false,
-                });
-                raiseAboveWindows(island);
-            }
-            if (!this._visibilityController?.isIslandHidden(id))
-                island.show();
-        } else {
-            if (island.get_parent())
-                Main.layoutManager.removeChrome(island);
-            island.hide();
-        }
-
-        this._visibilityController?.setIslandEnabled(id, enabled);
     }
 
     _applyTopBarVisibility() {
@@ -675,36 +691,33 @@ export default class BottomIslandsExtension extends Extension {
         const showCenter = this._settings.get_boolean('show-center-island');
         const showRight = this._settings.get_boolean('show-right-island');
         const swapRight = this._settings.get_boolean('swap-right-order');
+        const anyVisible = showLeft || showCenter || showRight;
 
-        // Left island: Activities / Workspace dots
+        // Left section: Activities / Workspace dots
         if (showLeft)
-            this._moveIndicatorToIsland('activities', this._leftIsland);
+            this._moveIndicatorToSection('activities', this._leftSection);
         else
             this._restoreIndicator('activities');
-        this._syncIslandChrome('left', this._leftIsland, showLeft);
 
-        // Center island: Integrated Apps Dock
-        this._syncIslandChrome('center', this._centerDock?.actor, showCenter);
-
-        // Right island: Tray + Screen Recording/Sharing + Clock + Control Center
+        // Right section: Tray + Screen Recording/Sharing + Clock + Control Center
         for (const widget of [this._trayBox, this._traySeparator, this._rightSeparator]) {
             if (widget?.get_parent())
                 widget.get_parent().remove_child(widget);
         }
 
         if (showRight) {
-            this._rightIsland.add_child(this._trayBox);
-            this._rightIsland.add_child(this._traySeparator);
+            this._rightSection.add_child(this._trayBox);
+            this._rightSection.add_child(this._traySeparator);
 
             for (const auxRole of RIGHT_AUX_ROLES)
-                this._moveIndicatorToIsland(auxRole, this._rightIsland);
+                this._moveIndicatorToSection(auxRole, this._rightSection);
 
             const firstRole = swapRight ? 'quickSettings' : 'dateMenu';
             const secondRole = swapRight ? 'dateMenu' : 'quickSettings';
 
-            this._moveIndicatorToIsland(firstRole, this._rightIsland);
-            this._rightIsland.add_child(this._rightSeparator);
-            this._moveIndicatorToIsland(secondRole, this._rightIsland);
+            this._moveIndicatorToSection(firstRole, this._rightSection);
+            this._rightSection.add_child(this._rightSeparator);
+            this._moveIndicatorToSection(secondRole, this._rightSection);
         } else {
             this._restoreAllTrayIndicators();
             for (const auxRole of RIGHT_AUX_ROLES)
@@ -713,12 +726,52 @@ export default class BottomIslandsExtension extends Extension {
             this._restoreIndicator('quickSettings');
         }
         this._syncTrayIndicators();
-        this._syncIslandChrome('right', this._rightIsland, showRight);
+
+        // Assemble single unified notch body with subtle dividers only between active sections
+        for (const part of [
+            this._leftSection,
+            this._leftDivider,
+            this._centerDock?.actor,
+            this._rightDivider,
+            this._rightSection,
+        ]) {
+            if (part?.get_parent())
+                part.get_parent().remove_child(part);
+        }
+
+        if (showLeft)
+            this._notchBody.add_child(this._leftSection);
+        if (showLeft && (showCenter || showRight))
+            this._notchBody.add_child(this._leftDivider);
+        if (showCenter && this._centerDock?.actor)
+            this._notchBody.add_child(this._centerDock.actor);
+        if (showCenter && showRight)
+            this._notchBody.add_child(this._rightDivider);
+        if (showRight)
+            this._notchBody.add_child(this._rightSection);
+
+        if (anyVisible) {
+            if (!this._notchRow.get_parent()) {
+                Main.layoutManager.addTopChrome(this._notchRow, {
+                    affectsStruts: false,
+                    trackFullscreen: false,
+                });
+                raiseAboveWindows(this._notchRow);
+            }
+            if (!this._visibilityController?.isIslandHidden('notch'))
+                this._notchRow.show();
+        } else {
+            if (this._notchRow.get_parent())
+                Main.layoutManager.removeChrome(this._notchRow);
+            this._notchRow.hide();
+        }
+
+        this._visibilityController?.setIslandEnabled('notch', anyVisible);
     }
 
-    _moveIndicatorToIsland(role, targetIsland) {
+    _moveIndicatorToSection(role, targetBox) {
         const indicator = Main.panel?.statusArea?.[role];
-        if (!indicator?.container || !targetIsland)
+        if (!indicator?.container || !targetBox)
             return;
 
         const container = indicator.container;
@@ -745,7 +798,7 @@ export default class BottomIslandsExtension extends Extension {
 
         container.y_align = Clutter.ActorAlign.FILL;
         container.y_expand = true;
-        targetIsland.add_child(container);
+        targetBox.add_child(container);
 
         if (RIGHT_AUX_ROLES.includes(role)) {
             container.visible = indicator.visible;
@@ -835,25 +888,46 @@ export default class BottomIslandsExtension extends Extension {
         const height = this._settings.get_int('island-height');
         const radius = this._settings.get_int('border-radius');
         const clampedRadius = Math.min(radius, Math.floor(height / 2));
+        const bottomMargin = this._settings.get_int('bottom-margin');
         const opacity = this._settings.get_int('background-opacity') / 100.0;
         const showBorder = this._settings.get_boolean('show-border');
+        const isFlushNotch = bottomMargin === 0;
 
-        const borderRule = showBorder
-            ? 'border: 1px solid rgba(255, 255, 255, 0.18);'
-            : 'border: 1px solid transparent;';
+        const borderColor = showBorder
+            ? `rgba(255, 255, 255, ${NOTCH_BORDER_ALPHA})`
+            : 'transparent';
+        const bgRule = `background-color: rgba(28, 28, 32, ${opacity.toFixed(2)});`;
 
-        const inlineStyle = [
-            `border-radius: ${clampedRadius}px;`,
-            `background-color: rgba(28, 28, 32, ${opacity.toFixed(2)});`,
-            borderRule,
-        ].join(' ');
+        this._notchRow.set_height(height);
+        this._notchBody.set_height(height);
 
-        for (const island of [this._leftIsland, this._centerDock?.actor, this._rightIsland]) {
-            if (!island)
-                continue;
-            island.set_height(height);
-            island.set_style(inlineStyle);
+        if (isFlushNotch) {
+            const flareSize = clampedRadius > 0
+                ? Math.min(18, Math.max(8, Math.round(clampedRadius * 0.7)))
+                : 0;
+            this._notchBody.set_style([
+                `border-radius: ${clampedRadius}px ${clampedRadius}px 0 0;`,
+                bgRule,
+                `border-top: 1px solid ${borderColor};`,
+                `border-left: 1px solid ${borderColor};`,
+                `border-right: 1px solid ${borderColor};`,
+                'border-bottom: none;',
+            ].join(' '));
+
+            const rgbaFill = [NOTCH_BG_RGB[0], NOTCH_BG_RGB[1], NOTCH_BG_RGB[2], opacity];
+            const rgbaBorder = [1, 1, 1, showBorder ? NOTCH_BORDER_ALPHA : 0];
+            updateNotchEar(this._leftEar, flareSize, rgbaFill, showBorder, rgbaBorder);
+            updateNotchEar(this._rightEar, flareSize, rgbaFill, showBorder, rgbaBorder);
+        } else {
+            this._notchBody.set_style([
+                `border-radius: ${clampedRadius}px;`,
+                bgRule,
+                `border: 1px solid ${borderColor};`,
+            ].join(' '));
+            updateNotchEar(this._leftEar, 0, [0, 0, 0, 0], false, [0, 0, 0, 0]);
+            updateNotchEar(this._rightEar, 0, [0, 0, 0, 0], false, [0, 0, 0, 0]);
         }
+
         this._centerDock?.syncButtonRadii();
     }
 
@@ -863,112 +937,81 @@ export default class BottomIslandsExtension extends Extension {
 
         this._positionIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             this._positionIdleId = 0;
-            this._positionIslands();
+            this._positionNotch();
             return GLib.SOURCE_REMOVE;
         });
     }
 
-    _measureActor(id, actor, fallbackHeight) {
-        if (actor.visible) {
-            const [, natW] = actor.get_preferred_width(-1);
-            const [, natH] = actor.get_preferred_height(-1);
-            const w = natW > 0 ? natW : actor.width;
-            const h = natH > 0 ? natH : (actor.height > 0 ? actor.height : fallbackHeight);
-            if (w > 0 && h > 0) {
-                this._lastSizes.set(id, [w, h]);
-                return [w, h];
-            }
-        }
-
-        const cached = this._lastSizes?.get(id);
-        if (cached)
-            return cached;
-
-        return [actor.width > 0 ? actor.width : 80, actor.height > 0 ? actor.height : fallbackHeight];
+    _measureWidth(actor, fallback = 60) {
+        if (!actor || !actor.visible)
+            return 0;
+        const [, natW] = actor.get_preferred_width(-1);
+        return natW > 0 ? natW : (actor.width > 0 ? actor.width : fallback);
     }
 
-    _setPosIfChanged(actor, x, y) {
-        const rx = Math.round(x);
-        const ry = Math.round(y);
-        if (Math.round(actor.x) !== rx || Math.round(actor.y) !== ry)
-            actor.set_position(rx, ry);
-    }
-
-    _positionIslands() {
+    _positionNotch() {
         const monitors = Main.layoutManager?.monitors;
         const monitor = monitors?.[this._mainMonitorIndex] ?? Main.layoutManager?.primaryMonitor;
-        if (!monitor)
+        if (!monitor || !this._notchRow)
             return;
 
         const bottomMargin = this._settings.get_int('bottom-margin');
-        const sideMargin = this._settings.get_int('side-margin');
-        const gap = this._settings.get_int('island-gap');
+        const sideMargin = Math.min(this._settings.get_int('side-margin'), 120);
         const unifiedHeight = this._settings.get_int('island-height');
+        const radius = Math.min(this._settings.get_int('border-radius'), Math.floor(unifiedHeight / 2));
+        const isFlushNotch = bottomMargin === 0;
+        const flareSize = (isFlushNotch && radius > 0)
+            ? Math.min(18, Math.max(8, Math.round(radius * 0.7)))
+            : 0;
 
-        const showLeft = this._settings.get_boolean('show-left-island') && Boolean(this._leftIsland);
-        const showRight = this._settings.get_boolean('show-right-island') && Boolean(this._rightIsland);
-        const centerActor = this._centerDock?.actor;
-        const showCenter = this._settings.get_boolean('show-center-island') && Boolean(centerActor);
+        const showLeft = this._settings.get_boolean('show-left-island');
+        const showCenter = this._settings.get_boolean('show-center-island') && Boolean(this._centerDock?.actor);
+        const showRight = this._settings.get_boolean('show-right-island');
 
-        const [leftW, leftH] = showLeft
-            ? this._measureActor('left', this._leftIsland, unifiedHeight)
-            : [0, unifiedHeight];
-        const [rightW, rightH] = showRight
-            ? this._measureActor('right', this._rightIsland, unifiedHeight)
-            : [0, unifiedHeight];
+        if (!showLeft && !showCenter && !showRight)
+            return;
 
-        const minCenterReserve = showCenter ? 160 : 0;
-        const gapCount = (showLeft && showCenter ? 1 : 0) + (showRight && showCenter ? 1 : 0) +
-            (showLeft && showRight && !showCenter ? 1 : 0);
-        const maxSafeSideMargin = Math.max(
-            0,
-            Math.floor((monitor.width - leftW - rightW - minCenterReserve - gap * gapCount) / 2)
-        );
-        const effectiveSideMargin = Math.min(sideMargin, maxSafeSideMargin);
-
-        let leftRightEdge = monitor.x + effectiveSideMargin;
-        let rightLeftEdge = monitor.x + monitor.width - effectiveSideMargin;
-
-        if (showLeft) {
-            const x = monitor.x + effectiveSideMargin;
-            const y = monitor.y + monitor.height - leftH - bottomMargin;
-            this._setPosIfChanged(this._leftIsland, x, y);
-            this._visibilityController?.updateIslandRect('left', x, y, leftW, leftH);
-            leftRightEdge = x + leftW + gap;
-        }
-
-        if (showRight) {
-            const x = monitor.x + monitor.width - rightW - effectiveSideMargin;
-            const y = monitor.y + monitor.height - rightH - bottomMargin;
-            this._setPosIfChanged(this._rightIsland, x, y);
-            this._visibilityController?.updateIslandRect('right', x, y, rightW, rightH);
-            rightLeftEdge = x - gap;
-        }
+        const leftW = showLeft ? this._measureWidth(this._leftSection, 52) : 0;
+        const rightW = showRight ? this._measureWidth(this._rightSection, 110) : 0;
+        const dividerW =
+            (showLeft && (showCenter || showRight) ? 14 : 0) +
+            (showCenter && showRight ? 14 : 0);
+        const bodyPadding = 28;
+        const flareTotal = flareSize * 2;
 
         if (showCenter) {
-            const availableWidth = Math.max(120, rightLeftEdge - leftRightEdge);
-            this._centerDock.setAvailableWidth(availableWidth);
-
-            let rawW, h;
-            if (centerActor.visible) {
-                [rawW, h] = this._measureActor('center', centerActor, unifiedHeight);
-            } else {
-                rawW = this._centerDock.estimateWidth();
-                h = unifiedHeight;
-                this._lastSizes.set('center', [rawW, h]);
-            }
-
-            const w = Math.min(rawW, availableWidth);
-            const idealX = monitor.x + (monitor.width - w) / 2;
-            const maxX = Math.max(leftRightEdge, rightLeftEdge - w);
-            const clampedX = Math.max(leftRightEdge, Math.min(idealX, maxX));
-            const y = monitor.y + monitor.height - h - bottomMargin;
-
-            this._setPosIfChanged(centerActor, clampedX, y);
-            this._centerDock.setRestRect(clampedX, y, w, h);
-            this._visibilityController?.updateIslandRect('center', clampedX, y, w, h);
+            const availCenter = Math.max(
+                120,
+                monitor.width - sideMargin * 2 - flareTotal - leftW - rightW - dividerW - bodyPadding
+            );
+            this._centerDock.setAvailableWidth(availCenter);
         }
 
+        let notchW = 0;
+        let notchH = unifiedHeight;
+        if (this._notchRow.visible) {
+            const [, natW] = this._notchRow.get_preferred_width(-1);
+            const [, natH] = this._notchRow.get_preferred_height(-1);
+            notchW = natW > 0 ? natW : this._notchRow.width;
+            notchH = natH > 0 ? natH : unifiedHeight;
+            if (notchW > 0)
+                this._lastSize = [notchW, notchH];
+        } else {
+            const estCenterW = showCenter ? this._centerDock.estimateWidth() : 0;
+            notchW = flareTotal + bodyPadding + leftW + rightW + dividerW + estCenterW;
+            notchH = unifiedHeight;
+            this._lastSize = [notchW, notchH];
+        }
+
+        notchW = Math.min(notchW, monitor.width);
+        const x = Math.round(monitor.x + (monitor.width - notchW) / 2);
+        const y = Math.round(monitor.y + monitor.height - notchH - bottomMargin);
+
+        if (Math.round(this._notchRow.x) !== x || Math.round(this._notchRow.y) !== y)
+            this._notchRow.set_position(x, y);
+
+        this._visibilityController?.updateIslandRect('notch', x, y, notchW, notchH);
+        this._centerDock?.setRestRect(x + flareSize, y, Math.max(80, notchW - flareTotal), notchH);
         this._centerDock?.scheduleIconGeometriesUpdate();
     }
 }

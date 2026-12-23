@@ -1,48 +1,71 @@
-/* Bottom Islands - macOS Dock-inspired unified 3-island bottom layout */
+/* Bottom Islands - Unified MacBook-style Bottom Notch for GNOME Shell */
 
-.bottom-island {
-    padding: 4px 10px;
+.bottom-notch-row {
+    spacing: 0;
+}
+
+.bottom-notch-ear-left {
+    margin-right: -1px;
+}
+
+.bottom-notch-ear-right {
+    margin-left: -1px;
+}
+
+.bottom-notch-body {
+    padding: 4px 12px;
     spacing: 2px;
     font-weight: bold;
     color: #ffffff;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.44);
+    box-shadow: 0 -6px 26px rgba(0, 0, 0, 0.34);
     transition-duration: 180ms;
 }
 
-.bottom-island-left {
-    padding: 4px 10px;
+.bottom-notch-section {
+    spacing: 2px;
 }
 
-.bottom-island-center {
-    padding: 4px 8px;
+.bottom-notch-left {
+    padding: 0 2px;
+}
+
+.bottom-notch-center {
+    padding: 0 2px;
     spacing: 4px;
 }
 
-.bottom-island-right {
-    padding: 4px 10px;
+.bottom-notch-right {
+    padding: 0 2px;
     spacing: 4px;
 }
 
-/* macOS Dock-style hairline vertical divider */
-.bottom-island-separator {
+/* Primary vertical divider between Workspaces | Apps | Clock+Control Center */
+.bottom-notch-divider {
     width: 1px;
     background-color: rgba(255, 255, 255, 0.22);
-    margin: 7px 5px;
+    margin: 9px 6px;
 }
 
-/* System Tray / AppIndicator icons inside right island */
+/* Subtle hairline divider inside sections (Tray | Clock | Quick Settings) */
+.bottom-island-separator {
+    width: 1px;
+    background-color: rgba(255, 255, 255, 0.16);
+    margin: 10px 4px;
+}
+
+/* System Tray / AppIndicator icons inside right section */
 .bottom-island-tray {
     spacing: 2px;
 }
 
-/* Center Apps Dock (macOS Dock anatomy: clean icon shelf, no hover boxes behind icons) */
+/* Center Apps Dock (clean icon shelf, no hover boxes behind icons) */
 .bottom-dock-scroll {
     padding: 0;
     margin: 0;
 }
 
 .bottom-dock-scroll-btn {
-    border-radius: 8px;
+    border-radius: 10px;
     padding: 4px 3px;
     background-color: transparent;
     color: rgba(255, 255, 255, 0.85);
@@ -63,17 +86,16 @@
 }
 
 .bottom-dock-apps-separator {
-    margin: 8px 5px;
+    margin: 9px 4px;
 }
 
 .bottom-dock-app-button {
-    border-radius: 10px;
+    border-radius: 12px;
     padding: 3px 5px 1px 5px;
     background-color: transparent;
     transition-duration: 120ms;
 }
 
-/* macOS Dock icons don't draw gray boxes on hover/focus; feedback is icon zoom + dot indicator */
 .bottom-dock-app-button:hover,
 .bottom-dock-app-button:focus,
 .bottom-dock-app-button.focused,
@@ -103,7 +125,6 @@
     min-height: 4px;
 }
 
-/* Iconic macOS small circular running dot below active icons */
 .bottom-dock-dot {
     width: 4px;
     height: 4px;
@@ -127,7 +148,7 @@
 }
 
 .bottom-dock-show-apps {
-    border-radius: 10px;
+    border-radius: 12px;
     padding: 6px 8px;
 }
 
@@ -145,14 +166,14 @@
     color: rgba(255, 255, 255, 0.92);
 }
 
-/* macOS-style floating Dock label tooltip */
+/* Floating tooltip matching GNOME Shell popup radius */
 .bottom-dock-tooltip {
-    padding: 5px 11px;
-    border-radius: 9px;
+    padding: 5px 12px;
+    border-radius: 12px;
     font-size: 0.9em;
     font-weight: bold;
-    background-color: rgba(32, 32, 36, 0.88);
-    border: 1px solid rgba(255, 255, 255, 0.18);
+    background-color: rgba(36, 36, 40, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.16);
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
 }
 
@@ -188,12 +209,12 @@
     color: #ffffff;
 }
 
-/* Side island buttons using concentric macOS rounded-rectangle corners */
-.bottom-island .panel-button {
+/* Side section buttons harmonized with GNOME Shell modal/popup curve */
+.bottom-notch-body .panel-button {
     transition-duration: 150ms;
     border: 3px solid transparent;
     background-color: transparent;
-    border-radius: 10px;
+    border-radius: 12px;
     font-weight: bold;
     color: #ffffff;
     box-shadow: inset 0 0 0 100px transparent;
@@ -201,28 +222,28 @@
     -minimum-hpadding: 6px;
 }
 
-.bottom-island .panel-button:focus,
-.bottom-island .panel-button:hover {
+.bottom-notch-body .panel-button:focus,
+.bottom-notch-body .panel-button:hover {
     box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.14);
 }
 
-.bottom-island .panel-button:active,
-.bottom-island .panel-button:checked {
+.bottom-notch-body .panel-button:active,
+.bottom-notch-body .panel-button:checked {
     box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.24);
 }
 
-.bottom-island .panel-button:active:hover,
-.bottom-island .panel-button:checked:hover {
+.bottom-notch-body .panel-button:active:hover,
+.bottom-notch-body .panel-button:checked:hover {
     box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.28);
 }
 
 /* Activities / Workspace indicator dots */
-.bottom-island .panel-button#panelActivities StBoxLayout {
+.bottom-notch-body .panel-button#panelActivities StBoxLayout {
     padding: 0 0.25em;
     spacing: 5px;
 }
 
-.bottom-island .panel-button#panelActivities .workspace-dot {
+.bottom-notch-body .panel-button#panelActivities .workspace-dot {
     border-radius: 999px;
     min-width: 0.5455em;
     min-height: 0.5455em;
@@ -230,92 +251,92 @@
 }
 
 /* Clock & Notifications button */
-.bottom-island .panel-button.clock-display {
+.bottom-notch-body .panel-button.clock-display {
     background: none;
     box-shadow: none;
     border: none;
 }
 
-.bottom-island .panel-button.clock-display .clock {
+.bottom-notch-body .panel-button.clock-display .clock {
     transition-duration: 150ms;
     border: 3px solid transparent;
-    border-radius: 10px;
+    border-radius: 12px;
     padding: 4px 9px;
 }
 
-.bottom-island .panel-button.clock-display:focus .clock,
-.bottom-island .panel-button.clock-display:hover .clock {
+.bottom-notch-body .panel-button.clock-display:focus .clock,
+.bottom-notch-body .panel-button.clock-display:hover .clock {
     box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.14);
 }
 
-.bottom-island .panel-button.clock-display:active .clock,
-.bottom-island .panel-button.clock-display:checked .clock {
+.bottom-notch-body .panel-button.clock-display:active .clock,
+.bottom-notch-body .panel-button.clock-display:checked .clock {
     box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.24);
 }
 
-.bottom-island .panel-button.clock-display:active .clock:hover,
-.bottom-island .panel-button.clock-display:checked .clock:hover {
+.bottom-notch-body .panel-button.clock-display:active .clock:hover,
+.bottom-notch-body .panel-button.clock-display:checked .clock:hover {
     box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.28);
 }
 
-.bottom-island .panel-button.clock-display .messages-indicator {
+.bottom-notch-body .panel-button.clock-display .messages-indicator {
     icon-size: 1.091em;
 }
 
 /* Quick Settings / Control Center icons */
-.bottom-island .panel-button .system-status-icon {
+.bottom-notch-body .panel-button .system-status-icon {
     icon-size: 1.091em;
     padding: 0 6px;
     margin: 0 4px;
 }
 
-.bottom-island .panel-button .panel-status-indicators-box {
+.bottom-notch-body .panel-button .panel-status-indicators-box {
     spacing: 4px;
 }
 
-.bottom-island .panel-button .panel-status-indicators-box > .system-status-icon {
+.bottom-notch-body .panel-button .panel-status-indicators-box > .system-status-icon {
     padding: 0;
 }
 
 /* Native Screen Recording & Screen Sharing indicator pills */
-.bottom-island .panel-button.screen-recording-indicator StBoxLayout,
-.bottom-island .panel-button.screen-sharing-indicator StBoxLayout {
+.bottom-notch-body .panel-button.screen-recording-indicator StBoxLayout,
+.bottom-notch-body .panel-button.screen-sharing-indicator StBoxLayout {
     spacing: 0.409em;
 }
 
-.bottom-island .panel-button.screen-recording-indicator StIcon,
-.bottom-island .panel-button.screen-sharing-indicator StIcon {
+.bottom-notch-body .panel-button.screen-recording-indicator StIcon,
+.bottom-notch-body .panel-button.screen-sharing-indicator StIcon {
     icon-size: 1.091em;
 }
 
-.bottom-island .panel-button.screen-recording-indicator {
+.bottom-notch-body .panel-button.screen-recording-indicator {
     color: #fafafb;
-    border-radius: 10px;
+    border-radius: 12px;
     box-shadow: inset 0 0 0 100px #c01c28;
 }
 
-.bottom-island .panel-button.screen-recording-indicator:focus,
-.bottom-island .panel-button.screen-recording-indicator:hover {
+.bottom-notch-body .panel-button.screen-recording-indicator:focus,
+.bottom-notch-body .panel-button.screen-recording-indicator:hover {
     box-shadow: inset 0 0 0 100px #d61f2d;
 }
 
-.bottom-island .panel-button.screen-recording-indicator:active,
-.bottom-island .panel-button.screen-recording-indicator:checked {
+.bottom-notch-body .panel-button.screen-recording-indicator:active,
+.bottom-notch-body .panel-button.screen-recording-indicator:checked {
     box-shadow: inset 0 0 0 100px #e02a37;
 }
 
-.bottom-island .panel-button.screen-sharing-indicator {
+.bottom-notch-body .panel-button.screen-sharing-indicator {
     color: #fafafb;
-    border-radius: 10px;
+    border-radius: 12px;
     box-shadow: inset 0 0 0 100px #ff7800;
 }
 
-.bottom-island .panel-button.screen-sharing-indicator:focus,
-.bottom-island .panel-button.screen-sharing-indicator:hover {
+.bottom-notch-body .panel-button.screen-sharing-indicator:focus,
+.bottom-notch-body .panel-button.screen-sharing-indicator:hover {
     box-shadow: inset 0 0 0 100px #ff861a;
 }
 
-.bottom-island .panel-button.screen-sharing-indicator:active,
-.bottom-island .panel-button.screen-sharing-indicator:checked {
+.bottom-notch-body .panel-button.screen-sharing-indicator:active,
+.bottom-notch-body .panel-button.screen-sharing-indicator:checked {
     box-shadow: inset 0 0 0 100px #ff902e;
 }
