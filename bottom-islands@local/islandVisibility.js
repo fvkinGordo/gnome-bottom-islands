@@ -499,6 +499,7 @@ export class IslandVisibilityController {
             entry.trigger.hide();
             this._ensurePointerWatch();
         } else {
+            this._cancelHideDelay(entry);
             entry.revealed = false;
             this._setIslandHidden(entry, true);
             if (canReveal) {
@@ -688,6 +689,8 @@ export class IslandVisibilityController {
 
             entry.revealTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, FULLSCREEN_DWELL_MS, () => {
                 entry.revealTimerId = 0;
+                if (this._destroyed)
+                    return GLib.SOURCE_REMOVE;
                 const mon = this._getMonitor();
                 if (!mon)
                     return GLib.SOURCE_REMOVE;
@@ -814,6 +817,10 @@ export class IslandVisibilityController {
             return;
 
         this._pointerWatchId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, POINTER_POLL_MS, () => {
+            if (this._destroyed) {
+                this._pointerWatchId = 0;
+                return GLib.SOURCE_REMOVE;
+            }
             const monitor = this._getMonitor();
             const [px, py] = global.get_pointer();
             let anyRevealed = false;
@@ -831,6 +838,8 @@ export class IslandVisibilityController {
                 } else if (!entry.hideDelayId) {
                     entry.hideDelayId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, HIDE_GRACE_MS, () => {
                         entry.hideDelayId = 0;
+                        if (this._destroyed)
+                            return GLib.SOURCE_REMOVE;
                         const mon = this._getMonitor();
                         const [cpx, cpy] = global.get_pointer();
                         // Re-verify cursor is truly outside before hiding

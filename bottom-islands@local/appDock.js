@@ -120,7 +120,16 @@ export class CenterAppDock {
             },
             this
         );
-        this._scrollView.hadjustment?.connectObject(
+        this._scrollViewDestroyed = false;
+        this._hadjustment = this._scrollView.hadjustment;
+        this._scrollView.connectObject(
+            'destroy', () => {
+                this._scrollViewDestroyed = true;
+                this._hadjustment = null;
+            },
+            this
+        );
+        this._hadjustment?.connectObject(
             'notify::value', () => {
                 this._updateScrollButtonsState();
                 this.scheduleIconGeometriesUpdate();
@@ -213,7 +222,15 @@ export class CenterAppDock {
         global.display.disconnectObject(this);
         Main.overview.disconnectObject(this);
         Main.overview?.dash?.showAppsButton?.disconnectObject(this);
-        this._scrollView?.hadjustment?.disconnectObject(this);
+        if (!this._scrollViewDestroyed && this._hadjustment) {
+            try {
+                this._hadjustment.disconnectObject(this);
+            } catch (_e) {
+                // Adjustment may already be disposed during Shell shutdown
+            }
+        }
+        this._hadjustment = null;
+        this._scrollView?.disconnectObject(this);
         this.actor?.disconnectObject(this);
 
         this._clearAppButtons();
