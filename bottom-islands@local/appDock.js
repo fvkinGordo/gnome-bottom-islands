@@ -50,6 +50,7 @@ export class CenterAppDock {
         this._fallbackGeometryActor = null;
         this._restRect = null;
         this._isOverflowing = false;
+        this._destroyed = false;
 
         // Drag & Drop state for live favorite reordering
         this._dragState = null;
@@ -122,22 +123,25 @@ export class CenterAppDock {
         );
         this._scrollViewDestroyed = false;
         this._hadjustment = this._scrollView.hadjustment;
+        this._hadjSignalIds = [];
         this._scrollView.connectObject(
             'destroy', () => {
                 this._scrollViewDestroyed = true;
                 this._hadjustment = null;
+                this._hadjSignalIds = [];
             },
             this
         );
-        this._hadjustment?.connectObject(
-            'notify::value', () => {
-                this._updateScrollButtonsState();
-                this.scheduleIconGeometriesUpdate();
-            },
-            'notify::upper', () => this._updateScrollButtonsState(),
-            'notify::page-size', () => this._updateScrollButtonsState(),
-            this
-        );
+        if (this._hadjustment) {
+            this._hadjSignalIds.push(
+                this._hadjustment.connect('notify::value', () => {
+                    this._updateScrollButtonsState();
+                    this.scheduleIconGeometriesUpdate();
+                }),
+                this._hadjustment.connect('notify::upper', () => this._updateScrollButtonsState()),
+                this._hadjustment.connect('notify::page-size', () => this._updateScrollButtonsState())
+            );
+        }
 
         // Live sync with favorites, running apps, windows, and focus
         this._appFavorites.connectObject(
@@ -195,6 +199,7 @@ export class CenterAppDock {
     }
 
     destroy() {
+        this._destroyed = true;
         this._cancelDrag();
         this._cancelTooltipTimer();
 
@@ -223,12 +228,15 @@ export class CenterAppDock {
         Main.overview.disconnectObject(this);
         Main.overview?.dash?.showAppsButton?.disconnectObject(this);
         if (!this._scrollViewDestroyed && this._hadjustment) {
-            try {
-                this._hadjustment.disconnectObject(this);
-            } catch (_e) {
-                // Adjustment may already be disposed during Shell shutdown
+            for (const sid of this._hadjSignalIds ?? []) {
+                try {
+                    this._hadjustment.disconnect(sid);
+                } catch (_e) {
+                    // Adjustment may already be disposed during Shell shutdown
+                }
             }
         }
+        this._hadjSignalIds = [];
         this._hadjustment = null;
         this._scrollView?.disconnectObject(this);
         this.actor?.disconnectObject(this);
@@ -472,7 +480,7 @@ export class CenterAppDock {
     }
 
     _updateScrollButtonsState() {
-        if (!this._scrollLeftBtn || !this._scrollRightBtn)
+        if (this._destroyed || this._scrollViewDestroyed || !this._scrollLeftBtn || !this._scrollRightBtn)
             return;
 
         if (!this._isOverflowing) {
@@ -634,7 +642,7 @@ export class CenterAppDock {
     }
 
     _rebuild(force = false) {
-        if (!this.actor)
+        if (this._destroyed || this._scrollViewDestroyed || !this.actor)
             return;
 
         const {favorites, unpinnedRunning} = this._getOrderedApps();
@@ -1232,6 +1240,8 @@ export class CenterAppDock {
     }
 
     _updateAllIndicators() {
+        if (this._destroyed || !this.actor)
+            return;
         const focusWin = global.display.focus_window;
 
         for (const {app, button, indicatorsBox} of this._appItems.values()) {
