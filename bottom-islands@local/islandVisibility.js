@@ -356,7 +356,14 @@ export class IslandVisibilityController {
                     return GLib.SOURCE_REMOVE;
                 });
             },
-            'restacked', () => this.scheduleEvaluate(),
+            'restacked', () => {
+                // Keep any visible notch strictly above global.top_window_group on restacks
+                for (const entry of this._islands.values()) {
+                    if (entry.enabled && !entry.hidden && entry.actor)
+                        raiseAboveWindows(entry.actor);
+                }
+                this.scheduleEvaluate();
+            },
             'grab-op-end', () => this.scheduleEvaluate(),
             this
         );
