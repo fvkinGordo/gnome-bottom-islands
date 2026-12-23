@@ -1,7 +1,7 @@
 {
   "uuid": "bottom-islands@local",
   "name": "Bottom Islands",
-  "description": "Notch inferior unificado estilo MacBook para GNOME: escritorios, dock de apps (arrastrar y soltar, lupa, scroll visual), bandeja, hora y centro de control subiendo desde abajo con las mismas curvas que los modales de GNOME Shell.",
+  "description": "Personalización del dock y panel de GNOME con 3 modos: notch inferior estilo MacBook, dock flotante redondeado o interfaz original de GNOME.",
   "shell-version": [
     "48",
     "49",
@@ -9,5 +9,5 @@
     "51"
   ],
   "settings-schema": "org.gnome.shell.extensions.bottom-islands",
-  "version": 6
+  "version": 7
 }

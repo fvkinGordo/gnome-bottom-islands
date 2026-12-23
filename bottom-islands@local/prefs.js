@@ -4,11 +4,40 @@ import Gtk from 'gi://Gtk';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
+const LAYOUT_STYLES = [
+    {id: 'notch', label: 'Notch inferior (estilo MacBook)'},
+    {id: 'floating', label: 'Dock flotante (redondeado)'},
+    {id: 'gnome', label: 'Original de GNOME'},
+];
+
+const BG_COLORS = [
+    {id: 'black', label: 'Negro puro (#000000 — bisel MacBook)'},
+    {id: 'dark', label: 'Gris carbón (#1c1c20 — GNOME oscuro)'},
+];
+
 const MONITOR_MODES = [
     {id: 'primary', label: 'Solo monitor principal'},
     {id: 'specific', label: 'Monitor específico'},
     {id: 'all', label: 'Todos los monitores'},
 ];
+
+function applyLayoutPreset(settings, styleId) {
+    if (styleId === 'notch') {
+        settings.set_string('notch-bg-color', 'black');
+        settings.set_int('bottom-margin', 0);
+        settings.set_int('border-radius', 20);
+        settings.set_int('background-opacity', 100);
+        settings.set_boolean('show-border', false);
+        settings.set_boolean('hide-top-bar', true);
+    } else if (styleId === 'floating') {
+        settings.set_string('notch-bg-color', 'dark');
+        settings.set_int('bottom-margin', 10);
+        settings.set_int('border-radius', 20);
+        settings.set_int('background-opacity', 84);
+        settings.set_boolean('show-border', true);
+        settings.set_boolean('hide-top-bar', true);
+    }
+}
 
 export default class BottomIslandsPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
@@ -20,12 +49,42 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
         });
         window.add(page);
 
-        // --- General / Islands ---
+        // --- Presets / Layout Style ---
+        const presetGroup = new Adw.PreferencesGroup({
+            title: 'Estilo general',
+            description: 'Cambiá con un clic entre el notch inferior, dock flotante o volver al GNOME original sin desinstalar.',
+        });
+        page.add(presetGroup);
+
+        const dependentGroups = [];
+        const syncGroupsSensitivity = () => {
+            const isGnome = settings.get_string('layout-style') === 'gnome';
+            for (const grp of dependentGroups)
+                grp.sensitive = !isGnome;
+        };
+
+        this._addComboRow(presetGroup, settings, 'layout-style',
+            'Modo de diseño',
+            'Elegí cómo se ve y organiza tu escritorio.',
+            LAYOUT_STYLES,
+            chosenId => {
+                if (chosenId)
+                    applyLayoutPreset(settings, chosenId);
+                syncGroupsSensitivity();
+            });
+
+        const bgColorRow = this._addComboRow(presetGroup, settings, 'notch-bg-color',
+            'Color base',
+            'Negro puro para fundirse con el marco de la pantalla o gris carbón estilo GNOME.',
+            BG_COLORS);
+
+        // --- General / Sections ---
         const generalGroup = new Adw.PreferencesGroup({
-            title: 'Notch unificado, colisión y barra superior',
-            description: 'Las 3 secciones viven juntas en un notch que sube desde el borde inferior. Al mover ajustes se muestra en vivo automáticamente.',
+            title: 'Secciones, colisión y barra superior',
+            description: 'Al mover ajustes se muestra en vivo automáticamente.',
         });
         page.add(generalGroup);
+        dependentGroups.push(generalGroup);
 
         this._addSwitchRow(generalGroup, settings, 'hide-top-bar',
             'Ocultar barra superior',
@@ -45,19 +104,19 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
 
         this._addSwitchRow(generalGroup, settings, 'show-tray-icons',
             'Mostrar íconos de bandeja del sistema',
-            'Incluye íconos de apps en segundo plano (Discord, Steam, OBS, AppIndicator) dentro del notch.');
+            'Incluye íconos de apps en segundo plano (Discord, Steam, OBS, AppIndicator).');
 
         this._addSwitchRow(generalGroup, settings, 'intellihide',
             'Ocultar al tocar ventanas (Intellihide)',
-            'El notch baja automáticamente si una ventana lo tapa y sube al llevar el mouse al borde inferior.');
+            'Baja automáticamente si una ventana lo tapa y sube al llevar el mouse al borde inferior.');
 
         this._addSwitchRow(generalGroup, settings, 'hide-in-fullscreen',
             'Ocultar en pantalla completa',
-            'Esconde el notch cuando hay videos o juegos en pantalla completa.');
+            'Esconde el dock cuando hay videos o juegos en pantalla completa.');
 
         this._addSwitchRow(generalGroup, settings, 'reveal-in-fullscreen',
             'Revelar con el mouse en pantalla completa',
-            'Hace subir el notch al acercar el mouse al borde inferior.');
+            'Hace subir el dock al acercar el mouse al borde inferior.');
 
         this._addSpinRow(generalGroup, settings, 'trigger-height',
             'Sensibilidad del borde inferior (px)',
@@ -67,9 +126,10 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
         // --- Multi-monitor ---
         const monitorGroup = new Adw.PreferencesGroup({
             title: 'Multi-monitor',
-            description: 'Elegí en qué pantallas se muestran las 3 islas.',
+            description: 'Elegí en qué pantallas se muestra el dock.',
         });
         page.add(monitorGroup);
+        dependentGroups.push(monitorGroup);
 
         const monitorIndexRow = this._createSpinRow(settings, 'monitor-index',
             'Número de monitor específico',
@@ -81,8 +141,8 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
         };
 
         this._addComboRow(monitorGroup, settings, 'monitor-mode',
-            'Dónde mostrar las islas',
-            'En modo "Todos los monitores", cada pantalla tiene sus 3 islas y colisión independiente.',
+            'Dónde mostrar el dock',
+            'En modo "Todos los monitores", cada pantalla tiene su dock y colisión independiente.',
             MONITOR_MODES,
             syncMonitorIndexSensitivity);
 
@@ -91,10 +151,11 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
 
         // --- Center Apps Dock ---
         const dockGroup = new Adw.PreferencesGroup({
-            title: 'Dock central de aplicaciones',
+            title: 'Dock de aplicaciones',
             description: 'Arrastrá favoritos para reordenarlos; clic derecho abre el menú nativo.',
         });
         page.add(dockGroup);
+        dependentGroups.push(dockGroup);
 
         this._addSwitchRow(dockGroup, settings, 'dock-magnification',
             'Efecto lupa al pasar el mouse',
@@ -102,7 +163,7 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
 
         this._addSpinRow(dockGroup, settings, 'icon-size',
             'Tamaño máximo de íconos (px)',
-            'Se reduce automáticamente si abrís muchas apps para nunca tapar las islas laterales.',
+            'Se reduce automáticamente si abrís muchas apps para nunca desbordar la pantalla.',
             20, 64, 2);
 
         this._addSpinRow(dockGroup, settings, 'tooltip-delay-ms',
@@ -126,25 +187,22 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
             'Ocultar dock nativo en Vista general',
             'Evita que se duplique el dock al presionar Super o abrir el cajón de apps.');
 
-        this._addSwitchRow(dockGroup, settings, 'swap-right-order',
-            'Invertir orden en la isla derecha',
-            'Muestra Centro de control primero y la Hora a la derecha.');
-
         // --- Position & Size ---
         const positionGroup = new Adw.PreferencesGroup({
-            title: 'Posición y dimensiones del notch',
-            description: 'Margen inferior 0 = notch pegado al borde con orejas curvas estilo MacBook.',
+            title: 'Posición y dimensiones',
+            description: 'En modo Notch con margen inferior 0 se dibujan las orejas curvas estilo MacBook.',
         });
         page.add(positionGroup);
+        dependentGroups.push(positionGroup);
 
         this._addSpinRow(positionGroup, settings, 'island-height',
-            'Altura del notch (px)',
+            'Altura del dock (px)',
             'Altura exterior exacta del dock unificado.',
             36, 88, 2);
 
         this._addSpinRow(positionGroup, settings, 'bottom-margin',
             'Margen inferior (px)',
-            '0 = notch pegado al borde inferior con curvas cóncavas; mayor a 0 lo hace flotar.',
+            '0 = pegado al borde inferior con orejas curvas; mayor a 0 lo hace flotar.',
             0, 120, 1);
 
         this._addSpinRow(positionGroup, settings, 'side-margin',
@@ -157,20 +215,33 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
             title: 'Apariencia y curvas',
         });
         page.add(styleGroup);
+        dependentGroups.push(styleGroup);
 
         this._addSpinRow(styleGroup, settings, 'border-radius',
-            'Radio de curvas superiores (px)',
+            'Radio de curvas (px)',
             '20px coincide exactamente con los modales/popups nativos de GNOME Shell.',
             0, 48, 1);
 
         this._addSpinRow(styleGroup, settings, 'background-opacity',
             'Opacidad del fondo (%)',
-            'Opacidad del fondo del notch y sus orejas curvas.',
+            '100% para negro sólido estilo bisel; ~82% para dock flotante translúcido.',
             0, 100, 2);
 
         this._addSwitchRow(styleGroup, settings, 'show-border',
             'Mostrar borde sutil',
-            'Línea fina siguiendo el contorno y las curvas del notch.');
+            'Agrega un borde fino (en modo flotante rodea las 4 esquinas; en notch solo el borde superior).');
+
+        const syncBgSensitivity = () => {
+            bgColorRow.sensitive = settings.get_string('layout-style') !== 'gnome';
+        };
+        const styleChangedId = settings.connect('changed::layout-style', () => {
+            syncGroupsSensitivity();
+            syncBgSensitivity();
+        });
+        window.connect('close-request', () => settings.disconnect(styleChangedId));
+
+        syncGroupsSensitivity();
+        syncBgSensitivity();
     }
 
     _addSwitchRow(group, settings, key, title, subtitle) {
@@ -198,7 +269,7 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
         group.add(this._createSpinRow(settings, key, title, subtitle, lower, upper, step));
     }
 
-    _addComboRow(group, settings, key, title, subtitle, items, onChanged = null) {
+    _addComboRow(group, settings, key, title, subtitle, items, onUserChanged = null) {
         const model = Gtk.StringList.new(items.map(i => i.label));
         const row = new Adw.ComboRow({
             title,
@@ -212,9 +283,10 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
 
         row.connect('notify::selected', () => {
             const chosen = items[row.selected];
-            if (chosen && settings.get_string(key) !== chosen.id)
+            if (chosen && settings.get_string(key) !== chosen.id) {
                 settings.set_string(key, chosen.id);
-            onChanged?.();
+                onUserChanged?.(chosen.id);
+            }
         });
 
         const changedId = settings.connect(`changed::${key}`, () => {
@@ -222,11 +294,11 @@ export default class BottomIslandsPreferences extends ExtensionPreferences {
             const idx = items.findIndex(i => i.id === val);
             if (idx >= 0 && row.selected !== idx)
                 row.selected = idx;
-            onChanged?.();
         });
 
         row.connect('destroy', () => settings.disconnect(changedId));
 
         group.add(row);
+        return row;
     }
 }

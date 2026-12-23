@@ -1,6 +1,25 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
   <schema id="org.gnome.shell.extensions.bottom-islands" path="/org/gnome/shell/extensions/bottom-islands/">
+    <key name="layout-style" type="s">
+      <choices>
+        <choice value="notch"/>
+        <choice value="floating"/>
+        <choice value="gnome"/>
+      </choices>
+      <default>'notch'</default>
+      <summary>Modo de diseño</summary>
+      <description>Elige entre notch inferior estilo MacBook (notch), dock flotante redondeado (floating) o la interfaz original de GNOME (gnome).</description>
+    </key>
+    <key name="notch-bg-color" type="s">
+      <choices>
+        <choice value="black"/>
+        <choice value="dark"/>
+      </choices>
+      <default>'black'</default>
+      <summary>Color base del dock</summary>
+      <description>Negro puro (#000000) para fundirse con el bisel de la pantalla o gris carbón (#1c1c20) estilo GNOME oscuro.</description>
+    </key>
     <key name="hide-top-bar" type="b">
       <default>true</default>
       <summary>Ocultar barra superior</summary>

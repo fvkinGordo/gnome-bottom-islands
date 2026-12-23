@@ -9,8 +9,11 @@ import {CenterAppDock} from './appDock.js';
 import {IslandVisibilityController, raiseAboveWindows} from './islandVisibility.js';
 import {createNotchEar, updateNotchEar} from './notchShape.js';
 
-const NOTCH_BG_RGB = [0, 0, 0];
-const NOTCH_BORDER_ALPHA = 0.12;
+const NOTCH_COLORS = {
+    black: [0, 0, 0],
+    dark: [28, 28, 32],
+};
+const NOTCH_BORDER_ALPHA = 0.14;
 
 export class SecondaryMonitorSet {
     constructor(settings, monitorIndex, unredirectCoordinator, onOpenPrimaryMenu = null) {
@@ -315,15 +318,17 @@ export class SecondaryMonitorSet {
         const height = this._settings.get_int('island-height');
         const radius = this._settings.get_int('border-radius');
         const clampedRadius = Math.min(radius, Math.floor(height / 2));
-        const bottomMargin = this._settings.get_int('bottom-margin');
+        const layoutStyle = this._settings.get_string('layout-style');
         const opacity = this._settings.get_int('background-opacity') / 100.0;
         const showBorder = this._settings.get_boolean('show-border');
-        const isFlushNotch = bottomMargin === 0;
+        const isFlushNotch = layoutStyle === 'notch' && this._settings.get_int('bottom-margin') === 0;
+        const colorKey = this._settings.get_string('notch-bg-color');
+        const [bgR, bgG, bgB] = NOTCH_COLORS[colorKey] ?? NOTCH_COLORS.black;
 
         const borderColor = showBorder
             ? `rgba(255, 255, 255, ${NOTCH_BORDER_ALPHA})`
             : 'transparent';
-        const bgRule = `background-color: rgba(0, 0, 0, ${opacity.toFixed(2)});`;
+        const bgRule = `background-color: rgba(${bgR}, ${bgG}, ${bgB}, ${opacity.toFixed(2)});`;
 
         this._notchRow.set_height(height);
         this._notchBody.set_height(height);
@@ -342,13 +347,14 @@ export class SecondaryMonitorSet {
                 borderRule,
             ].join(' '));
 
-            const rgbaFill = [NOTCH_BG_RGB[0], NOTCH_BG_RGB[1], NOTCH_BG_RGB[2], opacity];
+            const rgbaFill = [bgR / 255, bgG / 255, bgB / 255, opacity];
             updateNotchEar(this._leftEar, flareSize, rgbaFill, false, [0, 0, 0, 0]);
             updateNotchEar(this._rightEar, flareSize, rgbaFill, false, [0, 0, 0, 0]);
         } else {
             this._notchBody.set_style([
                 `border-radius: ${clampedRadius}px;`,
                 bgRule,
+                'box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);',
                 `border: 1px solid ${borderColor};`,
             ].join(' '));
             updateNotchEar(this._leftEar, 0, [0, 0, 0, 0], false, [0, 0, 0, 0]);
@@ -402,11 +408,13 @@ export class SecondaryMonitorSet {
         if (!monitor || !this._notchRow)
             return;
 
-        const bottomMargin = this._settings.get_int('bottom-margin');
+        const layoutStyle = this._settings.get_string('layout-style');
+        const rawBottomMargin = this._settings.get_int('bottom-margin');
+        const bottomMargin = layoutStyle === 'floating' ? Math.max(rawBottomMargin, 10) : rawBottomMargin;
         const sideMargin = Math.min(this._settings.get_int('side-margin'), 120);
         const unifiedHeight = this._settings.get_int('island-height');
         const radius = Math.min(this._settings.get_int('border-radius'), Math.floor(unifiedHeight / 2));
-        const isFlushNotch = bottomMargin === 0;
+        const isFlushNotch = layoutStyle === 'notch' && rawBottomMargin === 0;
         const flareSize = (isFlushNotch && radius > 0)
             ? Math.min(24, Math.max(10, Math.round(radius * 0.9)))
             : 0;

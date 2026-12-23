@@ -15,8 +15,11 @@ import {
 import {createNotchEar, updateNotchEar} from './notchShape.js';
 import {SecondaryMonitorSet} from './secondaryIslands.js';
 
-const NOTCH_BG_RGB = [0, 0, 0];
-const NOTCH_BORDER_ALPHA = 0.12;
+const NOTCH_COLORS = {
+    black: [0, 0, 0],
+    dark: [28, 28, 32],
+};
+const NOTCH_BORDER_ALPHA = 0.14;
 
 const RIGHT_AUX_ROLES = ['screenRecording', 'screenSharing'];
 const RIGHT_MENU_ROLES = ['dateMenu', 'quickSettings', 'screenRecording', 'screenSharing'];
@@ -184,6 +187,23 @@ export default class BottomIslandsExtension extends Extension {
                 this._visibilityController?.scheduleEvaluate();
                 this._forEachSecondary(s => s.scheduleEvaluate());
             },
+            'changed::layout-style', () => {
+                this._applyLayout();
+                this._applyStyles();
+                this._applyTopBarVisibility();
+                this._applyOverviewDashVisibility();
+                this._syncSecondaryMonitors();
+                this._scheduleAllPositions();
+                if (this._settings.get_string('layout-style') !== 'gnome') {
+                    this._visibilityController?.playEntrance('notch');
+                    this._pauseAllIntellihide();
+                }
+            },
+            'changed::notch-bg-color', () => {
+                this._applyStyles();
+                this._forEachSecondary(s => s.applyStyles());
+                this._pauseAllIntellihide();
+            },
             'changed::monitor-mode', () => this._onMonitorsChanged(),
             'changed::monitor-index', () => this._onMonitorsChanged(),
             this
@@ -267,7 +287,8 @@ export default class BottomIslandsExtension extends Extension {
         this._destroySecondaryMonitors();
 
         const mode = this._settings.get_string('monitor-mode');
-        if (mode !== 'all')
+        const layoutStyle = this._settings.get_string('layout-style');
+        if (mode !== 'all' || layoutStyle === 'gnome')
             return;
 
         const monitors = Main.layoutManager?.monitors ?? [];
@@ -663,9 +684,32 @@ export default class BottomIslandsExtension extends Extension {
         this._traySeparator = null;
     }
 
+    _getBgRgb() {
+        const colorKey = this._settings.get_string('notch-bg-color');
+        return NOTCH_COLORS[colorKey] ?? NOTCH_COLORS.black;
+    }
+
+    _getEffectiveBottomMargin() {
+        const layoutStyle = this._settings.get_string('layout-style');
+        const raw = this._settings.get_int('bottom-margin');
+        if (layoutStyle === 'floating')
+            return Math.max(raw, 10);
+        return raw;
+    }
+
+    _isFlushNotchMode() {
+        return this._settings.get_string('layout-style') === 'notch' &&
+            this._settings.get_int('bottom-margin') === 0;
+    }
+
     _applyTopBarVisibility() {
         if (!Main.panel)
             return;
+
+        if (this._settings.get_string('layout-style') === 'gnome') {
+            Main.panel.show();
+            return;
+        }
 
         if (this._settings.get_boolean('hide-top-bar'))
             Main.panel.hide();
@@ -678,6 +722,11 @@ export default class BottomIslandsExtension extends Extension {
         if (!dash)
             return;
 
+        if (this._settings.get_string('layout-style') === 'gnome') {
+            dash.show();
+            return;
+        }
+
         const hideDash =
             this._settings.get_boolean('show-center-island') &&
             this._settings.get_boolean('hide-overview-dash');
@@ -689,6 +738,19 @@ export default class BottomIslandsExtension extends Extension {
     }
 
     _applyLayout() {
+        const isGnome = this._settings.get_string('layout-style') === 'gnome';
+        if (isGnome) {
+            this._restoreAllTrayIndicators();
+            this._restoreAllIndicators();
+            if (this._notchRow?.get_parent())
+                Main.layoutManager.removeChrome(this._notchRow);
+            this._notchRow?.hide();
+            this._visibilityController?.setIslandEnabled('notch', false);
+            this._centerDock?.clearIconGeometries();
+            this._unredirect?.setNeeded('monitor_' + this._mainMonitorIndex, false);
+            return;
+        }
+
         const showLeft = this._settings.get_boolean('show-left-island');
         const showCenter = this._settings.get_boolean('show-center-island');
         const showRight = this._settings.get_boolean('show-right-island');
@@ -896,15 +958,15 @@ export default class BottomIslandsExtension extends Extension {
         const height = this._settings.get_int('island-height');
         const radius = this._settings.get_int('border-radius');
         const clampedRadius = Math.min(radius, Math.floor(height / 2));
-        const bottomMargin = this._settings.get_int('bottom-margin');
         const opacity = this._settings.get_int('background-opacity') / 100.0;
         const showBorder = this._settings.get_boolean('show-border');
-        const isFlushNotch = bottomMargin === 0;
+        const isFlushNotch = this._isFlushNotchMode();
+        const [bgR, bgG, bgB] = this._getBgRgb();
 
         const borderColor = showBorder
             ? `rgba(255, 255, 255, ${NOTCH_BORDER_ALPHA})`
             : 'transparent';
-        const bgRule = `background-color: rgba(0, 0, 0, ${opacity.toFixed(2)});`;
+        const bgRule = `background-color: rgba(${bgR}, ${bgG}, ${bgB}, ${opacity.toFixed(2)});`;
 
         this._notchRow.set_height(height);
         this._notchBody.set_height(height);
@@ -913,7 +975,6 @@ export default class BottomIslandsExtension extends Extension {
             const flareSize = clampedRadius > 0
                 ? Math.min(24, Math.max(10, Math.round(clampedRadius * 0.9)))
                 : 0;
-            // Remove box-shadow & side borders in flush mode so nothing cuts across the concave ears
             const borderRule = showBorder
                 ? `border-top: 1px solid ${borderColor}; border-left: none; border-right: none; border-bottom: none;`
                 : 'border: none;';
@@ -924,13 +985,14 @@ export default class BottomIslandsExtension extends Extension {
                 borderRule,
             ].join(' '));
 
-            const rgbaFill = [NOTCH_BG_RGB[0], NOTCH_BG_RGB[1], NOTCH_BG_RGB[2], opacity];
+            const rgbaFill = [bgR / 255, bgG / 255, bgB / 255, opacity];
             updateNotchEar(this._leftEar, flareSize, rgbaFill, false, [0, 0, 0, 0]);
             updateNotchEar(this._rightEar, flareSize, rgbaFill, false, [0, 0, 0, 0]);
         } else {
             this._notchBody.set_style([
                 `border-radius: ${clampedRadius}px;`,
                 bgRule,
+                'box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);',
                 `border: 1px solid ${borderColor};`,
             ].join(' '));
             updateNotchEar(this._leftEar, 0, [0, 0, 0, 0], false, [0, 0, 0, 0]);
@@ -959,16 +1021,19 @@ export default class BottomIslandsExtension extends Extension {
     }
 
     _positionNotch() {
+        if (this._settings.get_string('layout-style') === 'gnome')
+            return;
+
         const monitors = Main.layoutManager?.monitors;
         const monitor = monitors?.[this._mainMonitorIndex] ?? Main.layoutManager?.primaryMonitor;
         if (!monitor || !this._notchRow)
             return;
 
-        const bottomMargin = this._settings.get_int('bottom-margin');
+        const bottomMargin = this._getEffectiveBottomMargin();
         const sideMargin = Math.min(this._settings.get_int('side-margin'), 120);
         const unifiedHeight = this._settings.get_int('island-height');
         const radius = Math.min(this._settings.get_int('border-radius'), Math.floor(unifiedHeight / 2));
-        const isFlushNotch = bottomMargin === 0;
+        const isFlushNotch = this._isFlushNotchMode();
         const flareSize = (isFlushNotch && radius > 0)
             ? Math.min(24, Math.max(10, Math.round(radius * 0.9)))
             : 0;
