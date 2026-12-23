@@ -93,7 +93,13 @@ export class SecondaryMonitorSet {
         activitiesBtn.connect('clicked', () => Main.overview.toggle());
         activitiesBtn.connect('scroll-event', (_actor, event) =>
             Main.wm.handleWorkspaceScroll(event));
-        this._leftSection.add_child(activitiesBtn);
+        this._activitiesBtn = activitiesBtn;
+        this._leftSection.add_child(this._activitiesBtn);
+
+        this._leftClockSeparator = new St.Widget({
+            style_class: 'bottom-island-separator',
+            y_expand: true,
+        });
 
         global.workspace_manager.connectObject(
             'notify::n-workspaces', () => this._rebuildWorkspaceDots(),
@@ -240,25 +246,27 @@ export class SecondaryMonitorSet {
         const showLeft = this._settings.get_boolean('show-left-island');
         const showCenter = this._settings.get_boolean('show-center-island');
         const showRight = this._settings.get_boolean('show-right-island');
-        const swapRight = this._settings.get_boolean('swap-right-order');
         const anyVisible = showLeft || showCenter || showRight;
+        const hasLeftContent = showLeft || showRight;
 
-        // Rebuild right section order cleanly
-        for (const child of [this._clockBtn, this._rightSeparator, this._qsBtn]) {
+        // Option A layout: [ ● ○ | 22:29 ] | [ Apps | ⊞ ] | [ ⚙ ]
+        for (const child of [this._activitiesBtn, this._leftClockSeparator, this._clockBtn]) {
             if (child?.get_parent())
                 child.get_parent().remove_child(child);
         }
-        if (showRight) {
-            if (swapRight) {
-                this._rightSection.add_child(this._qsBtn);
-                this._rightSection.add_child(this._rightSeparator);
-                this._rightSection.add_child(this._clockBtn);
-            } else {
-                this._rightSection.add_child(this._clockBtn);
-                this._rightSection.add_child(this._rightSeparator);
-                this._rightSection.add_child(this._qsBtn);
-            }
+        if (showLeft)
+            this._leftSection.add_child(this._activitiesBtn);
+        if (showLeft && showRight)
+            this._leftSection.add_child(this._leftClockSeparator);
+        if (showRight)
+            this._leftSection.add_child(this._clockBtn);
+
+        for (const child of [this._rightSeparator, this._qsBtn]) {
+            if (child?.get_parent())
+                child.get_parent().remove_child(child);
         }
+        if (showRight)
+            this._rightSection.add_child(this._qsBtn);
 
         // Rebuild notch body order with dividers only between visible sections
         for (const part of [
@@ -272,9 +280,9 @@ export class SecondaryMonitorSet {
                 part.get_parent().remove_child(part);
         }
 
-        if (showLeft)
+        if (hasLeftContent)
             this._notchBody.add_child(this._leftSection);
-        if (showLeft && (showCenter || showRight))
+        if (hasLeftContent && (showCenter || showRight))
             this._notchBody.add_child(this._leftDivider);
         if (showCenter && this._centerDock?.actor)
             this._notchBody.add_child(this._centerDock.actor);
@@ -323,19 +331,19 @@ export class SecondaryMonitorSet {
             const flareSize = clampedRadius > 0
                 ? Math.min(24, Math.max(10, Math.round(clampedRadius * 0.9)))
                 : 0;
+            const borderRule = showBorder
+                ? `border-top: 1px solid ${borderColor}; border-left: none; border-right: none; border-bottom: none;`
+                : 'border: none;';
             this._notchBody.set_style([
                 `border-radius: ${clampedRadius}px ${clampedRadius}px 0 0;`,
                 bgRule,
-                `border-top: 1px solid ${borderColor};`,
-                `border-left: 1px solid ${borderColor};`,
-                `border-right: 1px solid ${borderColor};`,
-                'border-bottom: none;',
+                'box-shadow: none;',
+                borderRule,
             ].join(' '));
 
             const rgbaFill = [NOTCH_BG_RGB[0], NOTCH_BG_RGB[1], NOTCH_BG_RGB[2], opacity];
-            const rgbaBorder = [1, 1, 1, showBorder ? NOTCH_BORDER_ALPHA : 0];
-            updateNotchEar(this._leftEar, flareSize, rgbaFill, showBorder, rgbaBorder);
-            updateNotchEar(this._rightEar, flareSize, rgbaFill, showBorder, rgbaBorder);
+            updateNotchEar(this._leftEar, flareSize, rgbaFill, false, [0, 0, 0, 0]);
+            updateNotchEar(this._rightEar, flareSize, rgbaFill, false, [0, 0, 0, 0]);
         } else {
             this._notchBody.set_style([
                 `border-radius: ${clampedRadius}px;`,
@@ -409,10 +417,11 @@ export class SecondaryMonitorSet {
         if (!showLeft && !showCenter && !showRight)
             return;
 
-        const leftW = showLeft ? this._measureWidth(this._leftSection, 52) : 0;
-        const rightW = showRight ? this._measureWidth(this._rightSection, 110) : 0;
+        const hasLeftContent = showLeft || showRight;
+        const leftW = hasLeftContent ? this._measureWidth(this._leftSection, 110) : 0;
+        const rightW = showRight ? this._measureWidth(this._rightSection, 72) : 0;
         const dividerW =
-            (showLeft && (showCenter || showRight) ? 14 : 0) +
+            (hasLeftContent && (showCenter || showRight) ? 14 : 0) +
             (showCenter && showRight ? 14 : 0);
         const bodyPadding = 28;
         const flareTotal = flareSize * 2;
@@ -472,6 +481,8 @@ export class SecondaryMonitorSet {
 
         for (const orphan of [
             this._leftSection,
+            this._activitiesBtn,
+            this._leftClockSeparator,
             this._leftDivider,
             this._rightDivider,
             this._rightSection,

@@ -355,6 +355,11 @@ export default class BottomIslandsExtension extends Extension {
             y_expand: true,
         });
 
+        this._leftClockSeparator = new St.Widget({
+            style_class: 'bottom-island-separator',
+            y_expand: true,
+        });
+
         this._leftDivider = new St.Widget({
             style_class: 'bottom-notch-divider',
             y_expand: true,
@@ -382,11 +387,6 @@ export default class BottomIslandsExtension extends Extension {
             style_class: 'bottom-island-separator',
             y_expand: true,
             visible: false,
-        });
-
-        this._rightSeparator = new St.Widget({
-            style_class: 'bottom-island-separator',
-            y_expand: true,
         });
 
         const isAllMode = this._settings.get_string('monitor-mode') === 'all';
@@ -631,12 +631,12 @@ export default class BottomIslandsExtension extends Extension {
 
         for (const orphan of [
             this._leftSection,
+            this._leftClockSeparator,
             this._leftDivider,
             this._rightDivider,
             this._rightSection,
             this._trayBox,
             this._traySeparator,
-            this._rightSeparator,
         ]) {
             if (orphan && !orphan.get_parent())
                 orphan.destroy();
@@ -654,12 +654,12 @@ export default class BottomIslandsExtension extends Extension {
         this._notchBody = null;
         this._rightEar = null;
         this._leftSection = null;
+        this._leftClockSeparator = null;
         this._leftDivider = null;
         this._rightDivider = null;
         this._rightSection = null;
         this._trayBox = null;
         this._traySeparator = null;
-        this._rightSeparator = null;
     }
 
     _applyTopBarVisibility() {
@@ -691,17 +691,27 @@ export default class BottomIslandsExtension extends Extension {
         const showLeft = this._settings.get_boolean('show-left-island');
         const showCenter = this._settings.get_boolean('show-center-island');
         const showRight = this._settings.get_boolean('show-right-island');
-        const swapRight = this._settings.get_boolean('swap-right-order');
         const anyVisible = showLeft || showCenter || showRight;
 
-        // Left section: Activities / Workspace dots
+        // Option A layout: [ ● ○ | 22:29 ] | [ Apps | ⊞ ] | [ Tray · Grabación · Wi-Fi · Vol · Bat ]
+        if (this._leftClockSeparator?.get_parent())
+            this._leftClockSeparator.get_parent().remove_child(this._leftClockSeparator);
+
         if (showLeft)
             this._moveIndicatorToSection('activities', this._leftSection);
         else
             this._restoreIndicator('activities');
 
-        // Right section: Tray + Screen Recording/Sharing + Clock + Control Center
-        for (const widget of [this._trayBox, this._traySeparator, this._rightSeparator]) {
+        if (showRight) {
+            if (showLeft)
+                this._leftSection.add_child(this._leftClockSeparator);
+            this._moveIndicatorToSection('dateMenu', this._leftSection);
+        } else {
+            this._restoreIndicator('dateMenu');
+        }
+
+        // Right section: Tray + Screen Recording/Sharing + Control Center
+        for (const widget of [this._trayBox, this._traySeparator]) {
             if (widget?.get_parent())
                 widget.get_parent().remove_child(widget);
         }
@@ -713,20 +723,16 @@ export default class BottomIslandsExtension extends Extension {
             for (const auxRole of RIGHT_AUX_ROLES)
                 this._moveIndicatorToSection(auxRole, this._rightSection);
 
-            const firstRole = swapRight ? 'quickSettings' : 'dateMenu';
-            const secondRole = swapRight ? 'dateMenu' : 'quickSettings';
-
-            this._moveIndicatorToSection(firstRole, this._rightSection);
-            this._rightSection.add_child(this._rightSeparator);
-            this._moveIndicatorToSection(secondRole, this._rightSection);
+            this._moveIndicatorToSection('quickSettings', this._rightSection);
         } else {
             this._restoreAllTrayIndicators();
             for (const auxRole of RIGHT_AUX_ROLES)
                 this._restoreIndicator(auxRole);
-            this._restoreIndicator('dateMenu');
             this._restoreIndicator('quickSettings');
         }
         this._syncTrayIndicators();
+
+        const hasLeftContent = showLeft || showRight;
 
         // Assemble single unified notch body with subtle dividers only between active sections
         for (const part of [
@@ -740,9 +746,9 @@ export default class BottomIslandsExtension extends Extension {
                 part.get_parent().remove_child(part);
         }
 
-        if (showLeft)
+        if (hasLeftContent)
             this._notchBody.add_child(this._leftSection);
-        if (showLeft && (showCenter || showRight))
+        if (hasLeftContent && (showCenter || showRight))
             this._notchBody.add_child(this._leftDivider);
         if (showCenter && this._centerDock?.actor)
             this._notchBody.add_child(this._centerDock.actor);
@@ -906,19 +912,20 @@ export default class BottomIslandsExtension extends Extension {
             const flareSize = clampedRadius > 0
                 ? Math.min(24, Math.max(10, Math.round(clampedRadius * 0.9)))
                 : 0;
+            // Remove box-shadow & side borders in flush mode so nothing cuts across the concave ears
+            const borderRule = showBorder
+                ? `border-top: 1px solid ${borderColor}; border-left: none; border-right: none; border-bottom: none;`
+                : 'border: none;';
             this._notchBody.set_style([
                 `border-radius: ${clampedRadius}px ${clampedRadius}px 0 0;`,
                 bgRule,
-                `border-top: 1px solid ${borderColor};`,
-                `border-left: 1px solid ${borderColor};`,
-                `border-right: 1px solid ${borderColor};`,
-                'border-bottom: none;',
+                'box-shadow: none;',
+                borderRule,
             ].join(' '));
 
             const rgbaFill = [NOTCH_BG_RGB[0], NOTCH_BG_RGB[1], NOTCH_BG_RGB[2], opacity];
-            const rgbaBorder = [1, 1, 1, showBorder ? NOTCH_BORDER_ALPHA : 0];
-            updateNotchEar(this._leftEar, flareSize, rgbaFill, showBorder, rgbaBorder);
-            updateNotchEar(this._rightEar, flareSize, rgbaFill, showBorder, rgbaBorder);
+            updateNotchEar(this._leftEar, flareSize, rgbaFill, false, [0, 0, 0, 0]);
+            updateNotchEar(this._rightEar, flareSize, rgbaFill, false, [0, 0, 0, 0]);
         } else {
             this._notchBody.set_style([
                 `border-radius: ${clampedRadius}px;`,
@@ -972,10 +979,11 @@ export default class BottomIslandsExtension extends Extension {
         if (!showLeft && !showCenter && !showRight)
             return;
 
-        const leftW = showLeft ? this._measureWidth(this._leftSection, 52) : 0;
-        const rightW = showRight ? this._measureWidth(this._rightSection, 110) : 0;
+        const hasLeftContent = showLeft || showRight;
+        const leftW = hasLeftContent ? this._measureWidth(this._leftSection, 110) : 0;
+        const rightW = showRight ? this._measureWidth(this._rightSection, 72) : 0;
         const dividerW =
-            (showLeft && (showCenter || showRight) ? 14 : 0) +
+            (hasLeftContent && (showCenter || showRight) ? 14 : 0) +
             (showCenter && showRight ? 14 : 0);
         const bodyPadding = 28;
         const flareTotal = flareSize * 2;
