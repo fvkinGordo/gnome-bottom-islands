@@ -100,14 +100,14 @@
     </key>
     <key name="background-opacity" type="i">
       <range min="0" max="100"/>
-      <default>94</default>
+      <default>100</default>
       <summary>Opacidad del fondo (%)</summary>
-      <description>Nivel de opacidad del notch unificado.</description>
+      <description>Nivel de opacidad del notch unificado (100% = negro puro estilo bezel MacBook).</description>
     </key>
     <key name="show-border" type="b">
-      <default>true</default>
+      <default>false</default>
       <summary>Mostrar borde sutil</summary>
-      <description>Agrega un borde suave alrededor de las 3 islas para mejorar el contraste.</description>
+      <description>Agrega un borde suave alrededor del notch para mejorar el contraste.</description>
     </key>
     <key name="hide-in-fullscreen" type="b">
       <default>true</default>

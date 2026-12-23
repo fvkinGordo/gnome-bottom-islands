@@ -15,8 +15,8 @@ import {
 import {createNotchEar, updateNotchEar} from './notchShape.js';
 import {SecondaryMonitorSet} from './secondaryIslands.js';
 
-const NOTCH_BG_RGB = [28 / 255, 28 / 255, 32 / 255];
-const NOTCH_BORDER_ALPHA = 0.16;
+const NOTCH_BG_RGB = [0, 0, 0];
+const NOTCH_BORDER_ALPHA = 0.12;
 
 const RIGHT_AUX_ROLES = ['screenRecording', 'screenSharing'];
 const RIGHT_MENU_ROLES = ['dateMenu', 'quickSettings', 'screenRecording', 'screenSharing'];
@@ -897,14 +897,14 @@ export default class BottomIslandsExtension extends Extension {
         const borderColor = showBorder
             ? `rgba(255, 255, 255, ${NOTCH_BORDER_ALPHA})`
             : 'transparent';
-        const bgRule = `background-color: rgba(28, 28, 32, ${opacity.toFixed(2)});`;
+        const bgRule = `background-color: rgba(0, 0, 0, ${opacity.toFixed(2)});`;
 
         this._notchRow.set_height(height);
         this._notchBody.set_height(height);
 
         if (isFlushNotch) {
             const flareSize = clampedRadius > 0
-                ? Math.min(18, Math.max(8, Math.round(clampedRadius * 0.7)))
+                ? Math.min(24, Math.max(10, Math.round(clampedRadius * 0.9)))
                 : 0;
             this._notchBody.set_style([
                 `border-radius: ${clampedRadius}px ${clampedRadius}px 0 0;`,
@@ -962,7 +962,7 @@ export default class BottomIslandsExtension extends Extension {
         const radius = Math.min(this._settings.get_int('border-radius'), Math.floor(unifiedHeight / 2));
         const isFlushNotch = bottomMargin === 0;
         const flareSize = (isFlushNotch && radius > 0)
-            ? Math.min(18, Math.max(8, Math.round(radius * 0.7)))
+            ? Math.min(24, Math.max(10, Math.round(radius * 0.9)))
             : 0;
 
         const showLeft = this._settings.get_boolean('show-left-island');

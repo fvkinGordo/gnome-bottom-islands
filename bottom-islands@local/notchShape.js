@@ -16,9 +16,9 @@ export function createNotchEar(side, size = 14) {
 
     area._notchSide = side;
     area._notchSize = size;
-    area._notchColor = [28 / 255, 28 / 255, 32 / 255, 0.94];
-    area._notchBorder = [1, 1, 1, 0.14];
-    area._notchShowBorder = true;
+    area._notchColor = [0, 0, 0, 1.0];
+    area._notchBorder = [1, 1, 1, 0.12];
+    area._notchShowBorder = false;
 
     area.connect('repaint', widget => {
         const cr = widget.get_context();
