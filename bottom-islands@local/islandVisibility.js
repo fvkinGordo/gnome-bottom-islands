@@ -9,10 +9,12 @@ const OPEN_DURATION = 340;
 const HIDE_DURATION = 240;
 const TRIGGER_XPAD = 12;
 const FULLSCREEN_DWELL_MS = 55;
-const FULLSCREEN_DWELL_TOLERANCE = 16;
-const HOVER_PAD = 12;
-const HIDE_GRACE_MS = 300;
+const FULLSCREEN_DWELL_TOLERANCE = 18;
+const HOVER_PAD = 18;
+const HIDE_GRACE_MS = 320;
 const POINTER_POLL_MS = 110;
+const EDGE_TOLERANCE = 6;
+const REVEAL_COOLDOWN_US = 450000; // 450ms cooldown prevents hide/show oscillation loops
 
 const COLLIDING_WINDOW_TYPES = new Set([
     Meta.WindowType.NORMAL,
@@ -192,6 +194,8 @@ export class IslandVisibilityController {
             hidden: false,
             revealed: false,
             animating: false,
+            animSeq: 0,
+            lastHideUs: 0,
             rect: {x: 0, y: 0, width: 0, height: 0},
             revealTimerId: 0,
             hideDelayId: 0,
@@ -522,7 +526,6 @@ export class IslandVisibilityController {
         actor.set_pivot_point(0.5, 1.0);
 
         if (entry.hidden === hide) {
-            // Never kill an active smooth transition mid-flight
             if (entry.animating)
                 return;
 
@@ -538,11 +541,13 @@ export class IslandVisibilityController {
             return;
         }
 
+        const seq = ++entry.animSeq;
         entry.hidden = hide;
         entry.animating = true;
         actor.remove_all_transitions();
 
         if (hide) {
+            entry.lastHideUs = GLib.get_monotonic_time();
             entry.onHide?.();
             actor.reactive = false;
             actor.ease({
@@ -552,13 +557,13 @@ export class IslandVisibilityController {
                 opacity: 0,
                 duration: HIDE_DURATION,
                 mode: Clutter.AnimationMode.EASE_IN_CUBIC,
-                onStopped: finished => {
-                    if (entry.hidden && entry.actor) {
-                        entry.animating = false;
-                        if (finished) {
-                            entry.actor.opacity = 0;
-                            entry.actor.hide();
-                        }
+                onStopped: () => {
+                    if (entry.animSeq !== seq || !entry.actor)
+                        return;
+                    entry.animating = false;
+                    if (entry.hidden) {
+                        entry.actor.opacity = 0;
+                        entry.actor.hide();
                     }
                 },
             });
@@ -581,8 +586,10 @@ export class IslandVisibilityController {
                 duration: OPEN_DURATION,
                 mode: Clutter.AnimationMode.EASE_OUT_QUINT,
                 onStopped: () => {
-                    if (!entry.hidden && entry.actor) {
-                        entry.animating = false;
+                    if (entry.animSeq !== seq || !entry.actor)
+                        return;
+                    entry.animating = false;
+                    if (!entry.hidden) {
                         entry.actor.translation_y = 0;
                         entry.actor.scale_x = 1;
                         entry.actor.scale_y = 1;
@@ -608,6 +615,7 @@ export class IslandVisibilityController {
             : this._settings.get_int('island-height');
         const slideDist = Math.round(islandHeight + bottomMargin + 6);
 
+        const seq = ++entry.animSeq;
         actor.remove_all_transitions();
         actor.set_pivot_point(0.5, 1.0);
         actor.translation_y = slideDist;
@@ -625,8 +633,10 @@ export class IslandVisibilityController {
             duration: OPEN_DURATION + 60,
             mode: Clutter.AnimationMode.EASE_OUT_QUINT,
             onStopped: () => {
-                if (!entry.hidden && entry.actor) {
-                    entry.animating = false;
+                if (entry.animSeq !== seq || !entry.actor)
+                    return;
+                entry.animating = false;
+                if (!entry.hidden) {
                     entry.actor.translation_y = 0;
                     entry.actor.scale_x = 1;
                     entry.actor.scale_y = 1;
@@ -638,6 +648,10 @@ export class IslandVisibilityController {
 
     _triggerReveal(entry) {
         if (!entry.enabled || !entry.hidden || entry.revealed)
+            return;
+
+        // Prevent rapid hide->show flicker loops if cursor stays right on the boundary
+        if (GLib.get_monotonic_time() - entry.lastHideUs < REVEAL_COOLDOWN_US)
             return;
 
         const monitor = this._getMonitor();
@@ -675,7 +689,7 @@ export class IslandVisibilityController {
                 const inColumn = px >= entry.rect.x - TRIGGER_XPAD &&
                     px <= entry.rect.x + entry.rect.width + TRIGGER_XPAD;
                 const nearBottom = py >= mon.y + mon.height - FULLSCREEN_DWELL_TOLERANCE &&
-                    py <= mon.y + mon.height;
+                    py <= mon.y + mon.height + EDGE_TOLERANCE;
 
                 if (inColumn && nearBottom)
                     revealNow();
@@ -716,7 +730,7 @@ export class IslandVisibilityController {
                     const threshold = this._getTriggerHeight();
                     if (px < mon.x || px > mon.x + mon.width)
                         return Clutter.EVENT_PROPAGATE;
-                    if (py < mon.y + mon.height - threshold || py > mon.y + mon.height)
+                    if (py < mon.y + mon.height - threshold || py > mon.y + mon.height + EDGE_TOLERANCE)
                         return Clutter.EVENT_PROPAGATE;
 
                     for (const entry of this._islands.values()) {
@@ -749,7 +763,7 @@ export class IslandVisibilityController {
 
         if (inFullscreen) {
             for (const entry of this._islands.values()) {
-                if (entry.enabled && (!entry.hidden || entry.revealed || entry.hasOpenMenu?.())) {
+                if (entry.enabled && (!entry.hidden || entry.revealed || entry.animating || entry.hasOpenMenu?.())) {
                     anyShownOverFullscreen = true;
                     break;
                 }
@@ -780,7 +794,7 @@ export class IslandVisibilityController {
         const x1 = entry.rect.x - HOVER_PAD;
         const x2 = entry.rect.x + entry.rect.width + HOVER_PAD;
         const y1 = entry.rect.y - HOVER_PAD;
-        const y2 = monitor.y + monitor.height;
+        const y2 = monitor.y + monitor.height + EDGE_TOLERANCE;
 
         return px >= x1 && px <= x2 && py >= y1 && py <= y2;
     }
