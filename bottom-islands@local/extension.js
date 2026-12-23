@@ -464,11 +464,14 @@ export default class BottomIslandsExtension extends Extension {
 
     _connectRightMenuSignals() {
         for (const role of RIGHT_MENU_ROLES) {
-            const menu = Main.panel?.statusArea?.[role]?.menu;
+            const indicator = Main.panel?.statusArea?.[role];
+            const menu = indicator?.menu;
             menu?.connectObject(
                 'open-state-changed', (_m, isOpen) => {
-                    if (isOpen)
+                    if (isOpen) {
+                        this._setIndicatorMenuPlacement(indicator, St.Side.BOTTOM, 0.5);
                         raisePopupAboveIslands(menu.actor);
+                    }
                     this._visibilityController?.scheduleEvaluate();
                 },
                 this
@@ -544,12 +547,14 @@ export default class BottomIslandsExtension extends Extension {
             return;
 
         const origArrowSide = indicator?.menu?._boxPointer?.arrowSide ?? St.Side.TOP;
+        const origArrowAlignment = indicator?.menu?._arrowAlignment ?? null;
         this._trayOriginals.set(container, {
             indicator,
             parent: Main.panel._rightBox,
             yAlign: container.y_align,
             yExpand: container.y_expand,
             arrowSide: origArrowSide,
+            arrowAlignment: origArrowAlignment,
         });
 
         Main.panel._rightBox.remove_child(container);
@@ -560,12 +565,14 @@ export default class BottomIslandsExtension extends Extension {
         const wireTrayMenu = () => {
             if (!indicator?.menu)
                 return;
-            this._setIndicatorArrowSide(indicator, St.Side.BOTTOM);
+            this._setIndicatorMenuPlacement(indicator, St.Side.BOTTOM, 0.5);
             indicator.menu.disconnectObject(this);
             indicator.menu.connectObject(
                 'open-state-changed', (_m, isOpen) => {
-                    if (isOpen)
+                    if (isOpen) {
+                        this._setIndicatorMenuPlacement(indicator, St.Side.BOTTOM, 0.5);
                         raisePopupAboveIslands(indicator.menu.actor);
+                    }
                     this._visibilityController?.scheduleEvaluate();
                 },
                 this
@@ -619,7 +626,7 @@ export default class BottomIslandsExtension extends Extension {
                     targetParent.insert_child_at_index(container, 0);
 
                 if (saved.indicator)
-                    this._setIndicatorArrowSide(saved.indicator, saved.arrowSide);
+                    this._setIndicatorMenuPlacement(saved.indicator, saved.arrowSide, saved.arrowAlignment);
             }
             this._trayOriginals.clear();
         } finally {
@@ -852,6 +859,7 @@ export default class BottomIslandsExtension extends Extension {
                 ? origParent.get_children().indexOf(container)
                 : -1;
             const origArrowSide = indicator.menu?._boxPointer?.arrowSide ?? St.Side.TOP;
+            const origArrowAlignment = indicator.menu?._arrowAlignment ?? null;
 
             this._originals.set(role, {
                 parent: origParent,
@@ -859,6 +867,7 @@ export default class BottomIslandsExtension extends Extension {
                 yAlign: container.y_align,
                 yExpand: container.y_expand,
                 arrowSide: origArrowSide,
+                arrowAlignment: origArrowAlignment,
             });
         }
 
@@ -883,7 +892,7 @@ export default class BottomIslandsExtension extends Extension {
             container.show();
         }
 
-        this._setIndicatorArrowSide(indicator, St.Side.BOTTOM);
+        this._setIndicatorMenuPlacement(indicator, St.Side.BOTTOM, 0.5);
     }
 
     _restoreIndicator(role) {
@@ -917,7 +926,7 @@ export default class BottomIslandsExtension extends Extension {
                     targetParent.insert_child_at_index(container, insertIndex);
                 }
 
-                this._setIndicatorArrowSide(indicator, saved.arrowSide);
+                this._setIndicatorMenuPlacement(indicator, saved.arrowSide, saved.arrowAlignment);
             }
 
             this._originals.delete(role);
@@ -948,10 +957,18 @@ export default class BottomIslandsExtension extends Extension {
         return Main.panel._rightBox;
     }
 
-    _setIndicatorArrowSide(indicator, side) {
-        const boxPointer = indicator?.menu?._boxPointer;
+    _setIndicatorMenuPlacement(indicator, side, alignment = null) {
+        const menu = indicator?.menu;
+        const boxPointer = menu?._boxPointer;
         if (boxPointer && typeof boxPointer.updateArrowSide === 'function')
             boxPointer.updateArrowSide(side);
+        if (alignment !== null && menu) {
+            menu._arrowAlignment = alignment;
+            if (typeof menu.setSourceAlignment === 'function')
+                menu.setSourceAlignment(alignment);
+            if (boxPointer && menu.sourceActor && typeof boxPointer.setPosition === 'function')
+                boxPointer.setPosition(menu.sourceActor, alignment);
+        }
     }
 
     _applyStyles() {
