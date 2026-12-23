@@ -27,7 +27,10 @@ export function raiseAboveWindows(actor) {
     if (!actor || actor.get_parent() !== Main.uiGroup)
         return;
 
-    if (Main.uiGroup.contains(global.top_window_group))
+    const modalGroup = Main.layoutManager?.modalDialogGroup;
+    if (modalGroup && Main.uiGroup.contains(modalGroup))
+        Main.uiGroup.set_child_below_sibling(actor, modalGroup);
+    else if (Main.uiGroup.contains(global.top_window_group))
         Main.uiGroup.set_child_above_sibling(actor, global.top_window_group);
 }
 
@@ -681,10 +684,8 @@ export class IslandVisibilityController {
             entry.revealTimerId = 0;
             entry.revealed = true;
             const curMon = this._getMonitor();
-            this._unredirect?.setNeeded(
-                this._unredirectKey,
-                Boolean(curMon?.inFullscreen) && !Main.overview.visible
-            );
+            // Lock compositor composition (disable direct scanout) while notch is revealed over any window
+            this._unredirect?.setNeeded(this._unredirectKey, !Main.overview.visible);
             this._evaluateIsland(entry, curMon);
             this._syncStageEdgeCapture();
             this._ensurePointerWatch();
@@ -775,19 +776,31 @@ export class IslandVisibilityController {
     }
 
     _syncFullscreenUnredirect(monitor) {
-        const inFullscreen = Boolean(monitor?.inFullscreen) && !Main.overview.visible;
-        let anyShownOverFullscreen = false;
+        if (Main.overview.visible) {
+            this._unredirect?.setNeeded(this._unredirectKey, false);
+            return;
+        }
 
-        if (inFullscreen) {
-            for (const entry of this._islands.values()) {
-                if (entry.enabled && (!entry.hidden || entry.revealed || entry.animating || entry.hasOpenMenu?.())) {
-                    anyShownOverFullscreen = true;
-                    break;
-                }
+        // Keep direct scanout disabled whenever the notch is actively revealed or animating
+        // over a colliding/maximized/fullscreen window, even if the mouse stops moving.
+        let needDisableUnredirect = false;
+        const inFullscreen = Boolean(monitor?.inFullscreen);
+
+        for (const entry of this._islands.values()) {
+            if (!entry.enabled)
+                continue;
+            const isShown = !entry.hidden || entry.revealed || entry.animating || entry.hasOpenMenu?.();
+            if (!isShown)
+                continue;
+
+            if (inFullscreen || entry.revealed || entry.animating || entry.hasOpenMenu?.() ||
+                (monitor && this._isIslandColliding(entry, monitor))) {
+                needDisableUnredirect = true;
+                break;
             }
         }
 
-        this._unredirect?.setNeeded(this._unredirectKey, anyShownOverFullscreen);
+        this._unredirect?.setNeeded(this._unredirectKey, needDisableUnredirect);
     }
 
     _cancelRevealTimer(entry) {
