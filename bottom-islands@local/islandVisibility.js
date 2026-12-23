@@ -360,9 +360,9 @@ export class IslandVisibilityController {
                 });
             },
             'restacked', () => {
-                // Keep any visible notch strictly above global.top_window_group on restacks
+                // Keep any visible notch strictly above all windows without covering open menus
                 for (const entry of this._islands.values()) {
-                    if (entry.enabled && !entry.hidden && entry.actor)
+                    if (entry.enabled && !entry.hidden && entry.actor && !entry.hasOpenMenu?.())
                         raiseAboveWindows(entry.actor);
                 }
                 this.scheduleEvaluate();
