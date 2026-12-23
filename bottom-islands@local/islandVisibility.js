@@ -9,12 +9,12 @@ const OPEN_DURATION = 340;
 const HIDE_DURATION = 240;
 const TRIGGER_XPAD = 12;
 const FULLSCREEN_DWELL_MS = 55;
-const FULLSCREEN_DWELL_TOLERANCE = 18;
-const HOVER_PAD = 18;
-const HIDE_GRACE_MS = 320;
-const POINTER_POLL_MS = 110;
-const EDGE_TOLERANCE = 6;
-const REVEAL_COOLDOWN_US = 450000; // 450ms cooldown prevents hide/show oscillation loops
+const FULLSCREEN_DWELL_TOLERANCE = 20;
+const HOVER_PAD = 24;
+const HIDE_GRACE_MS = 350;
+const POINTER_POLL_MS = 120;
+const EDGE_TOLERANCE = 10;
+const REVEAL_COOLDOWN_US = 500000; // 500ms cooldown prevents hide/show oscillation loops
 
 const COLLIDING_WINDOW_TYPES = new Set([
     Meta.WindowType.NORMAL,
@@ -526,10 +526,15 @@ export class IslandVisibilityController {
         actor.set_pivot_point(0.5, 1.0);
 
         if (entry.hidden === hide) {
-            if (entry.animating)
+            // Query Clutter's actual running transition so animating state can never get stuck
+            const isTransitioning = actor.get_transition('translation-y') !== null ||
+                actor.get_transition('opacity') !== null;
+            if (isTransitioning)
                 return;
 
-            if (!hide && (!actor.visible || actor.opacity < 255 || Math.abs(actor.translation_y) > 0.5)) {
+            entry.animating = false;
+            if (!hide && (!actor.visible || actor.opacity < 255 || Math.abs(actor.translation_y) > 0.5 ||
+                Math.abs(actor.scale_x - 1) > 0.01 || Math.abs(actor.scale_y - 1) > 0.01)) {
                 raiseAboveWindows(actor);
                 actor.show();
                 actor.reactive = true;
@@ -565,6 +570,8 @@ export class IslandVisibilityController {
                         entry.actor.opacity = 0;
                         entry.actor.hide();
                     }
+                    // Release unredirect only after the hide animation actually completes
+                    this._syncFullscreenUnredirect(this._getMonitor());
                 },
             });
         } else {
@@ -788,6 +795,9 @@ export class IslandVisibilityController {
     }
 
     _isPointerInIslandZone(entry, monitor, px, py) {
+        if (entry.actor?.hover)
+            return true;
+
         if (!monitor)
             return false;
 
@@ -821,11 +831,15 @@ export class IslandVisibilityController {
                 } else if (!entry.hideDelayId) {
                     entry.hideDelayId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, HIDE_GRACE_MS, () => {
                         entry.hideDelayId = 0;
-                        entry.revealed = false;
                         const mon = this._getMonitor();
+                        const [cpx, cpy] = global.get_pointer();
+                        // Re-verify cursor is truly outside before hiding
+                        if (this._isPointerInIslandZone(entry, mon, cpx, cpy) || entry.hasOpenMenu?.())
+                            return GLib.SOURCE_REMOVE;
+
+                        entry.revealed = false;
                         this._evaluateIsland(entry, mon);
                         this._syncStageEdgeCapture();
-                        this._syncFullscreenUnredirect(mon);
                         return GLib.SOURCE_REMOVE;
                     });
                 }

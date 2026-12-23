@@ -52,6 +52,7 @@ export class SecondaryMonitorSet {
             name: `bottomNotch_${this._monitorIndex}`,
             style_class: 'bottom-notch-row',
             reactive: false,
+            track_hover: true,
             y_align: Clutter.ActorAlign.END,
         });
 

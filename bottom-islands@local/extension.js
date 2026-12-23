@@ -330,6 +330,7 @@ export default class BottomIslandsExtension extends Extension {
             name: 'bottomNotch',
             style_class: 'bottom-notch-row',
             reactive: false,
+            track_hover: true,
             y_align: Clutter.ActorAlign.END,
         });
 
